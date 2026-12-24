@@ -180,6 +180,42 @@ def cmd_import_batch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_import_dir(args: argparse.Namespace) -> int:
+    glossary = load_glossary(Path(args.glossary))
+    batch_dir = Path(args.dir)
+    pattern = f"{args.prefix}_*.out.json" if args.prefix else "*.out.json"
+    out_files = sorted(batch_dir.glob(pattern))
+    ok_files = failed_files = total_applied = total_dups = 0
+    with TranslationStore(Path(args.db)) as store:
+        for out_path in out_files:
+            in_path = out_path.with_name(out_path.name.replace(".out.json", ".in.json"))
+            if not in_path.is_file():
+                continue
+            val, rep, dups = import_batch_file(
+                store,
+                in_path,
+                out_path,
+                glossary,
+                status=args.status,
+                translator=args.translator,
+            )
+            if val.ok and rep is not None:
+                ok_files += 1
+                total_applied += rep.applied
+                total_dups += dups
+            else:
+                failed_files += 1
+                print(
+                    f"  REJECTED {val.batch_id}: missing={len(val.missing_keys)} "
+                    f"extra={len(val.extra_keys)} errors={len(val.errors)}"
+                )
+    print(
+        f"Imported {ok_files} batch(es) ({failed_files} rejected): "
+        f"applied={total_applied}, dups_propagated={total_dups}"
+    )
+    return 0 if failed_files == 0 else 1
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     tables = _resolve_tables(args)
     glossary = load_glossary(Path(args.glossary))
@@ -313,6 +349,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--status", default="draft")
     p_imp.add_argument("--translator", default="subagent")
     p_imp.set_defaults(func=cmd_import_batch)
+
+    p_impd = sub.add_parser("import-dir", help="Validate and import all *.out.json batches from a directory")
+    p_impd.add_argument("--db", default=str(DEFAULT_DB))
+    p_impd.add_argument("--dir", default="work/batches")
+    p_impd.add_argument("--prefix", default="")
+    p_impd.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_impd.add_argument("--status", default="draft")
+    p_impd.add_argument("--translator", default="subagent")
+    p_impd.set_defaults(func=cmd_import_dir)
 
     p_aud = sub.add_parser("audit", help="Run deterministic quality audit across store tables")
     p_aud.add_argument("--db", default=str(DEFAULT_DB))
