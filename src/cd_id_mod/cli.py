@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
+from cd_id_mod.builder import build_runtime_mod, rebuild_for_game_update
 from cd_id_mod.codec import (
     parse_pamt,
     read_game_build_id,
     read_paloc_entry,
     serialize_paloc_container,
+)
+from cd_id_mod.linter import load_glossary
+from cd_id_mod.pipeline import (
+    audit_store,
+    export_pending_batches,
+    import_batch_file,
+    load_scope,
+    validate_batch_output,
 )
 from cd_id_mod.runtime_installer import (
     detect_supported_build,
@@ -18,9 +28,20 @@ from cd_id_mod.runtime_installer import (
     stage_runtime_bundle,
     uninstall_runtime_bundle,
 )
+from cd_id_mod.store import TranslationStore
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GAME_DIR = Path.home() / ".local/share/Steam/steamapps/common/Crimson Desert"
-DEFAULT_VENDOR_DIR = Path(__file__).resolve().parents[2] / "vendor" / "runtime"
+DEFAULT_VENDOR_DIR = REPO_ROOT / "vendor" / "runtime"
+DEFAULT_DB = REPO_ROOT / "work" / "translations.db"
+DEFAULT_GLOSSARY = REPO_ROOT / "config" / "glossary.toml"
+DEFAULT_SCOPE = REPO_ROOT / "config" / "scope_tier1.json"
+
+
+def _resolve_tables(args: argparse.Namespace) -> list[str]:
+    if getattr(args, "tables", None):
+        return [t.strip() for t in args.tables.split(",") if t.strip()]
+    return load_scope(Path(args.scope))
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
@@ -65,6 +86,165 @@ def cmd_smoke_stage(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sync(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    with TranslationStore(Path(args.db)) as store:
+        rep = store.sync_from_game(Path(args.game_dir), tables=tables)
+    print(
+        f"Synced {rep.tables_synced} tables: inserted={rep.inserted}, "
+        f"unchanged={rep.unchanged}, source_changed={rep.source_changed}, deleted={rep.deleted}"
+    )
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    with TranslationStore(Path(args.db)) as store:
+        st = store.stats(tables=tables)
+    tot_all = tot_done = 0
+    for t in tables:
+        c = st.get(t, {"untranslated": 0, "draft": 0, "audited": 0, "locked": 0})
+        total = sum(c.values())
+        done = c["draft"] + c["audited"] + c["locked"]
+        tot_all += total
+        tot_done += done
+        pct = (done / total * 100.0) if total else 0.0
+        print(
+            f"  {t:26s} | {done:6d}/{total:6d} ({pct:5.1f}%) | "
+            f"untrans={c['untranslated']:5d} draft={c['draft']:5d} audited={c['audited']:5d} locked={c['locked']:5d}"
+        )
+    tot_pct = (tot_done / tot_all * 100.0) if tot_all else 0.0
+    print(f"TOTAL: {tot_done}/{tot_all} ({tot_pct:.1f}%)")
+    return 0
+
+
+def cmd_export_batches(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    with TranslationStore(Path(args.db)) as store:
+        exported = export_pending_batches(
+            store,
+            tables,
+            Path(args.out_dir),
+            max_items=args.max_items,
+            max_words=args.max_words,
+        )
+    print(f"Exported {len(exported)} batch(es) into {args.out_dir}")
+    for b in exported[:10]:
+        print(f"  {b.batch_id}: {b.item_count} items, ~{b.word_count} words -> {b.in_path.name}")
+    if len(exported) > 10:
+        print(f"  ... ({len(exported) - 10} more)")
+    return 0
+
+
+def cmd_validate_batch(args: argparse.Namespace) -> int:
+    glossary = load_glossary(Path(args.glossary))
+    val = validate_batch_output(Path(args.in_file), Path(args.out_file), glossary)
+    print(
+        f"{val.batch_id}: ok={val.ok} missing={len(val.missing_keys)} "
+        f"extra={len(val.extra_keys)} errors={len(val.errors)} warnings={len(val.warnings)}"
+    )
+    for k in val.missing_keys[:5]:
+        print(f"  MISSING: {k}")
+    for k in val.extra_keys[:5]:
+        print(f"  EXTRA: {k}")
+    for e in val.errors[:10]:
+        print(f"  ERROR [{e.rule}] {e.key}: {e.detail}")
+    for w in val.warnings[:5]:
+        print(f"  WARN  [{w.rule}] {w.key}: {w.detail}")
+    return 0 if val.ok else 1
+
+
+def cmd_import_batch(args: argparse.Namespace) -> int:
+    glossary = load_glossary(Path(args.glossary))
+    with TranslationStore(Path(args.db)) as store:
+        val, rep, dups = import_batch_file(
+            store,
+            Path(args.in_file),
+            Path(args.out_file),
+            glossary,
+            status=args.status,
+            translator=args.translator,
+        )
+    if not val.ok or rep is None:
+        print(
+            f"REJECTED {val.batch_id}: missing={len(val.missing_keys)} "
+            f"extra={len(val.extra_keys)} errors={len(val.errors)}"
+        )
+        for e in val.errors[:10]:
+            print(f"  ERROR [{e.rule}] {e.key}: {e.detail}")
+        return 1
+    print(
+        f"IMPORTED {val.batch_id}: applied={rep.applied}, skipped_locked={rep.skipped_locked}, "
+        f"dups_propagated={dups}, warnings={len(val.warnings)}"
+    )
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    glossary = load_glossary(Path(args.glossary))
+    with TranslationStore(Path(args.db)) as store:
+        findings = audit_store(store, tables, glossary)
+    errors = [f for f in findings if f.severity == "error"]
+    warns = [f for f in findings if f.severity == "warn"]
+    print(f"Audit across {len(tables)} tables: errors={len(errors)}, warnings={len(warns)}")
+    for e in errors[:15]:
+        print(f"  ERROR [{e.table_name}:{e.rule}] {e.key}: {e.detail}")
+    for w in warns[:15]:
+        print(f"  WARN  [{w.table_name}:{w.rule}] {w.key}: {w.detail}")
+    if args.json_out:
+        Path(args.json_out).write_text(
+            json.dumps([f.__dict__ for f in findings], ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    return 0 if not errors else 1
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    glossary = load_glossary(Path(args.glossary))
+    with TranslationStore(Path(args.db)) as store:
+        res = build_runtime_mod(
+            store,
+            Path(args.game_dir),
+            tables,
+            glossary,
+            Path(args.out_dir),
+            allow_partial=args.allow_partial,
+        )
+    print(
+        f"Built {res.build_name} bundle: {len(res.staged_tables)} tables, "
+        f"{res.translated_rows}/{res.total_scope_rows} rows, warnings={res.warning_count}"
+    )
+    print(f"Report: {res.report_path}")
+    return 0
+
+
+def cmd_rebuild(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    glossary = load_glossary(Path(args.glossary))
+    with TranslationStore(Path(args.db)) as store:
+        res = rebuild_for_game_update(
+            store,
+            Path(args.game_dir),
+            tables,
+            glossary,
+            Path(args.batches_dir),
+            Path(args.out_dir),
+        )
+    sr = res.sync_report
+    print(
+        f"Sync: inserted={sr.inserted}, unchanged={sr.unchanged}, "
+        f"source_changed={sr.source_changed}, deleted={sr.deleted}"
+    )
+    if res.pending_batches:
+        print(f"Delta remaining: {len(res.pending_batches)} batch(es) exported to {args.batches_dir}")
+        return 2
+    assert res.build_result is not None
+    print(f"Rebuilt clean bundle at {args.out_dir} ({res.build_result.translated_rows} rows)")
+    return 0
+
+
 def cmd_install_runtime(args: argparse.Namespace) -> int:
     actions = install_runtime_bundle(
         Path(args.game_dir),
@@ -96,6 +276,71 @@ def build_parser() -> argparse.ArgumentParser:
     p_smk.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
     p_smk.add_argument("--out-dir", default="dist/smoke-pr0")
     p_smk.set_defaults(func=cmd_smoke_stage)
+
+    p_sync = sub.add_parser("sync", help="Idempotently extract stock English tables into SQLite")
+    p_sync.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
+    p_sync.add_argument("--db", default=str(DEFAULT_DB))
+    p_sync.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_sync.add_argument("--tables", default="")
+    p_sync.set_defaults(func=cmd_sync)
+
+    p_st = sub.add_parser("status", help="Show translation coverage per table")
+    p_st.add_argument("--db", default=str(DEFAULT_DB))
+    p_st.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_st.add_argument("--tables", default="")
+    p_st.set_defaults(func=cmd_status)
+
+    p_exp = sub.add_parser("export-batches", help="Export untranslated scene batches for subagents")
+    p_exp.add_argument("--db", default=str(DEFAULT_DB))
+    p_exp.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_exp.add_argument("--tables", default="")
+    p_exp.add_argument("--out-dir", default="work/batches")
+    p_exp.add_argument("--max-items", type=int, default=200)
+    p_exp.add_argument("--max-words", type=int, default=2400)
+    p_exp.set_defaults(func=cmd_export_batches)
+
+    p_val = sub.add_parser("validate-batch", help="Validate a translated batch JSON file")
+    p_val.add_argument("--in-file", required=True)
+    p_val.add_argument("--out-file", required=True)
+    p_val.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_val.set_defaults(func=cmd_validate_batch)
+
+    p_imp = sub.add_parser("import-batch", help="Validate and import a translated batch into SQLite")
+    p_imp.add_argument("--db", default=str(DEFAULT_DB))
+    p_imp.add_argument("--in-file", required=True)
+    p_imp.add_argument("--out-file", required=True)
+    p_imp.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_imp.add_argument("--status", default="draft")
+    p_imp.add_argument("--translator", default="subagent")
+    p_imp.set_defaults(func=cmd_import_batch)
+
+    p_aud = sub.add_parser("audit", help="Run deterministic quality audit across store tables")
+    p_aud.add_argument("--db", default=str(DEFAULT_DB))
+    p_aud.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_aud.add_argument("--tables", default="")
+    p_aud.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_aud.add_argument("--json-out", default="")
+    p_aud.set_defaults(func=cmd_audit)
+
+    p_bld = sub.add_parser("build", help="Build and round-trip verify runtime mod bundle")
+    p_bld.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
+    p_bld.add_argument("--db", default=str(DEFAULT_DB))
+    p_bld.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_bld.add_argument("--tables", default="")
+    p_bld.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_bld.add_argument("--out-dir", default="dist/build-27471360-tier1")
+    p_bld.add_argument("--allow-partial", action="store_true")
+    p_bld.set_defaults(func=cmd_build)
+
+    p_reb = sub.add_parser("rebuild", help="Sync against updated Steam build and rebuild or emit deltas")
+    p_reb.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
+    p_reb.add_argument("--db", default=str(DEFAULT_DB))
+    p_reb.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_reb.add_argument("--tables", default="")
+    p_reb.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_reb.add_argument("--batches-dir", default="work/delta-batches")
+    p_reb.add_argument("--out-dir", default="dist/build-27471360-tier1")
+    p_reb.set_defaults(func=cmd_rebuild)
 
     p_inst = sub.add_parser("install-runtime", help="Install staged bundle via CdummRuntime.asi")
     p_inst.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
