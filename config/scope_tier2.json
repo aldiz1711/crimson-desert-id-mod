@@ -1,0 +1,10 @@
+{
+  "name": "tier2-extended-story",
+  "description": "Optional extension adding quest titles/objectives, ambient NPC banter, and world event announcements.",
+  "tables": [
+    "quest.paloc",
+    "aidialog.paloc",
+    "globalgameevent.paloc",
+    "sublevel.paloc"
+  ]
+}
