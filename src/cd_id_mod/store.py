@@ -1,0 +1,290 @@
+"""Idempotent SQLite translation memory keyed by (table_name, tag, key)."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from cd_id_mod.codec import parse_pamt, read_game_build_id, read_paloc_entry
+from cd_id_mod.tokens import validate_tokens
+
+EntryStatus = Literal["untranslated", "draft", "audited", "locked"]
+VALID_STATUSES: frozenset[str] = frozenset({"untranslated", "draft", "audited", "locked"})
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entries (
+    table_name TEXT NOT NULL,
+    tag INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    row_order INTEGER NOT NULL,
+    source_en TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    target_id TEXT,
+    status TEXT NOT NULL CHECK(status IN ('untranslated', 'draft', 'audited', 'locked')),
+    translator TEXT,
+    notes TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (table_name, tag, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_entries_table_status ON entries(table_name, status);
+CREATE INDEX IF NOT EXISTS idx_entries_table_order ON entries(table_name, row_order);
+CREATE INDEX IF NOT EXISTS idx_entries_source_sha ON entries(source_sha256);
+"""
+
+
+@dataclass(frozen=True)
+class SyncReport:
+    tables_synced: int
+    inserted: int
+    unchanged: int
+    source_changed: int
+    deleted: int
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    applied: int
+    skipped_locked: int
+    rejected: list[tuple[str, str]]
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class TranslationStore:
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL;")
+        self.conn.execute("PRAGMA synchronous=NORMAL;")
+        self.conn.executescript(SCHEMA_SQL)
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> "TranslationStore":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else None
+
+    def sync_table_rows(self, table_name: str, rows: list[tuple[int, str, str]]) -> SyncReport:
+        """Idempotently align a table's stock rows against SQLite."""
+        now = _utc_now()
+        existing = {
+            (int(r["tag"]), str(r["key"])): (str(r["source_sha256"]), r["target_id"], str(r["status"]))
+            for r in self.conn.execute(
+                "SELECT tag, key, source_sha256, target_id, status FROM entries WHERE table_name = ?",
+                (table_name,),
+            )
+        }
+        seen: set[tuple[int, str]] = set()
+        inserted = unchanged = source_changed = 0
+
+        with self.conn:
+            for row_order, (tag, key, source_en) in enumerate(rows):
+                pk = (tag, key)
+                seen.add(pk)
+                sha = _sha256_text(source_en)
+                prev = existing.get(pk)
+                if prev is None:
+                    self.conn.execute(
+                        "INSERT INTO entries(table_name, tag, key, row_order, source_en, source_sha256, "
+                        "target_id, status, translator, notes, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, NULL, 'untranslated', NULL, NULL, ?)",
+                        (table_name, tag, key, row_order, source_en, sha, now),
+                    )
+                    inserted += 1
+                else:
+                    prev_sha, prev_target, _prev_status = prev
+                    if prev_sha == sha:
+                        self.conn.execute(
+                            "UPDATE entries SET row_order = ? WHERE table_name = ? AND tag = ? AND key = ?",
+                            (row_order, table_name, tag, key),
+                        )
+                        unchanged += 1
+                    else:
+                        note = f"previous_target={prev_target}" if prev_target else None
+                        self.conn.execute(
+                            "UPDATE entries SET row_order = ?, source_en = ?, source_sha256 = ?, "
+                            "status = 'untranslated', notes = ?, updated_at = ? "
+                            "WHERE table_name = ? AND tag = ? AND key = ?",
+                            (row_order, source_en, sha, note, now, table_name, tag, key),
+                        )
+                        source_changed += 1
+
+            obsolete = set(existing) - seen
+            for tag, key in obsolete:
+                self.conn.execute(
+                    "DELETE FROM entries WHERE table_name = ? AND tag = ? AND key = ?",
+                    (table_name, tag, key),
+                )
+
+        return SyncReport(
+            tables_synced=1,
+            inserted=inserted,
+            unchanged=unchanged,
+            source_changed=source_changed,
+            deleted=len(obsolete),
+        )
+
+    def sync_from_game(self, game_dir: Path, tables: list[str] | None = None) -> SyncReport:
+        build = read_game_build_id(game_dir)
+        self.set_meta("exe_size", str(build.exe_size))
+        self.set_meta("pe_timestamp", f"0x{build.pe_timestamp:08X}")
+        self.set_meta("paver_hex", build.paver_hex)
+
+        wanted = set(tables) if tables else None
+        pamt_entries = parse_pamt(game_dir / "0020" / "0.pamt", full_paths=True)
+        tot_t = tot_ins = tot_unc = tot_chg = tot_del = 0
+        for pe in sorted(pamt_entries, key=lambda e: e.basename):
+            if wanted is not None and pe.basename not in wanted:
+                continue
+            container = read_paloc_entry(pe)
+            rows = [(r.tag, r.key, r.value) for r in container.entries]
+            rep = self.sync_table_rows(pe.basename, rows)
+            tot_t += rep.tables_synced
+            tot_ins += rep.inserted
+            tot_unc += rep.unchanged
+            tot_chg += rep.source_changed
+            tot_del += rep.deleted
+        return SyncReport(tot_t, tot_ins, tot_unc, tot_chg, tot_del)
+
+    def fetch_rows(
+        self,
+        table_name: str,
+        *,
+        statuses: tuple[EntryStatus, ...] | None = None,
+    ) -> list[sqlite3.Row]:
+        if statuses:
+            placeholders = ",".join("?" for _ in statuses)
+            sql = (
+                f"SELECT table_name, tag, key, row_order, source_en, source_sha256, target_id, status "
+                f"FROM entries WHERE table_name = ? AND status IN ({placeholders}) ORDER BY row_order"
+            )
+            return list(self.conn.execute(sql, (table_name, *statuses)))
+        sql = (
+            "SELECT table_name, tag, key, row_order, source_en, source_sha256, target_id, status "
+            "FROM entries WHERE table_name = ? ORDER BY row_order"
+        )
+        return list(self.conn.execute(sql, (table_name,)))
+
+    def import_translations(
+        self,
+        table_name: str,
+        items: list[tuple[str, str]],  # (key, target_id)
+        *,
+        status: EntryStatus = "draft",
+        translator: str = "subagent",
+        force_locked: bool = False,
+    ) -> ImportReport:
+        if status not in VALID_STATUSES:
+            raise ValueError(f"Invalid status: {status}")
+
+        existing = {
+            str(r["key"]): (int(r["tag"]), str(r["source_en"]), str(r["status"]))
+            for r in self.conn.execute(
+                "SELECT tag, key, source_en, status FROM entries WHERE table_name = ?",
+                (table_name,),
+            )
+        }
+        now = _utc_now()
+        applied = skipped_locked = 0
+        rejected: list[tuple[str, str]] = []
+
+        with self.conn:
+            for key, target_id in items:
+                meta = existing.get(key)
+                if meta is None:
+                    rejected.append((key, "key not found in store"))
+                    continue
+                tag, source_en, cur_status = meta
+                if cur_status == "locked" and not force_locked:
+                    skipped_locked += 1
+                    continue
+                tok_errs = validate_tokens(source_en, target_id)
+                if tok_errs:
+                    rejected.append((key, "; ".join(tok_errs)))
+                    continue
+                self.conn.execute(
+                    "UPDATE entries SET target_id = ?, status = ?, translator = ?, updated_at = ? "
+                    "WHERE table_name = ? AND tag = ? AND key = ?",
+                    (target_id, status, translator, now, table_name, tag, key),
+                )
+                applied += 1
+
+        return ImportReport(applied=applied, skipped_locked=skipped_locked, rejected=rejected)
+
+    def propagate_exact_duplicates(self, table_name: str, *, translator: str = "dedup") -> int:
+        """Copy audited/draft translations to untranslated rows with identical source_sha256 in the same table."""
+        now = _utc_now()
+        with self.conn:
+            cur = self.conn.execute(
+                """
+                UPDATE entries
+                SET target_id = (
+                    SELECT src.target_id FROM entries AS src
+                    WHERE src.table_name = entries.table_name
+                      AND src.source_sha256 = entries.source_sha256
+                      AND src.target_id IS NOT NULL
+                      AND src.status IN ('locked', 'audited', 'draft')
+                    ORDER BY CASE src.status WHEN 'locked' THEN 1 WHEN 'audited' THEN 2 ELSE 3 END
+                    LIMIT 1
+                ),
+                status = 'draft',
+                translator = ?,
+                updated_at = ?
+                WHERE table_name = ?
+                  AND status = 'untranslated'
+                  AND EXISTS (
+                    SELECT 1 FROM entries AS src
+                    WHERE src.table_name = entries.table_name
+                      AND src.source_sha256 = entries.source_sha256
+                      AND src.target_id IS NOT NULL
+                      AND src.status IN ('locked', 'audited', 'draft')
+                  )
+                """,
+                (translator, now, table_name),
+            )
+            return cur.rowcount
+
+    def stats(self, tables: list[str] | None = None) -> dict[str, dict[str, int]]:
+        out: dict[str, dict[str, int]] = {}
+        sql = "SELECT table_name, status, COUNT(*) AS cnt FROM entries GROUP BY table_name, status"
+        for row in self.conn.execute(sql):
+            t = str(row["table_name"])
+            if tables is not None and t not in tables:
+                continue
+            out.setdefault(t, {"untranslated": 0, "draft": 0, "audited": 0, "locked": 0})
+            out[t][str(row["status"])] = int(row["cnt"])
+        return out
