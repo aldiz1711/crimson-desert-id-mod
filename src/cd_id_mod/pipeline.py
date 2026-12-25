@@ -9,6 +9,7 @@ from pathlib import Path
 
 from cd_id_mod.grouper import group_into_batches
 from cd_id_mod.linter import Glossary, LintFinding, lint_batch_records
+from cd_id_mod.selector import load_scope_policies
 from cd_id_mod.store import EntryStatus, ImportReport, TranslationStore
 
 
@@ -36,11 +37,7 @@ class BatchValidation:
 
 
 def load_scope(scope_path: Path) -> list[str]:
-    data = json.loads(scope_path.read_text(encoding="utf-8"))
-    tables = data.get("tables")
-    if not isinstance(tables, list) or not all(isinstance(x, str) for x in tables):
-        raise ValueError(f"Invalid scope file: {scope_path}")
-    return tables
+    return list(load_scope_policies(scope_path).keys())
 
 
 def _write_json_atomic(path: Path, payload: object) -> None:
@@ -217,6 +214,7 @@ def audit_store(
         records = [
             (str(r["key"]), str(r["source_en"]), None if r["target_id"] is None else str(r["target_id"]))
             for r in rows
+            if str(r["status"]) != "skipped_ui"
         ]
         findings.extend(lint_batch_records(table_name, records, glossary))
     return findings

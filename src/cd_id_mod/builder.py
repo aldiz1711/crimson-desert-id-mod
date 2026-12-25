@@ -72,12 +72,18 @@ def build_runtime_mod(
 
         lint_inputs: list[tuple[str, str, str | None]] = []
         t_translated = 0
+        t_skipped_ui = 0
         expected_values: list[str] = []
 
         for rec in stock.entries:
-            scope_total += 1
             hit = store_rows.get((rec.tag, rec.key))
             target_id = hit[0] if hit else None
+            row_status = hit[1] if hit else "untranslated"
+            if row_status == "skipped_ui":
+                t_skipped_ui += 1
+                expected_values.append(rec.value)
+                continue
+            scope_total += 1
             if target_id is not None:
                 lint_inputs.append((rec.key, rec.value, str(target_id)))
                 rec.value = str(target_id)
@@ -111,6 +117,7 @@ def build_runtime_mod(
                 "game_path": paz_entry.path,
                 "rows": len(stock.entries),
                 "translated": t_translated,
+                "skipped_ui": t_skipped_ui,
                 "warnings": len(warns),
                 "bytes": len(new_bytes),
             }
@@ -129,12 +136,12 @@ def build_runtime_mod(
         "",
         "## Tables included",
         "",
-        "| Table | Rows | Translated | Size (bytes) | Warnings |",
-        "| :--- | ---: | ---: | ---: | ---: |",
+        "| Table | Rows | Translated | Kept English (UI) | Size (bytes) | Warnings |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for st in per_table_stats:
         report_lines.append(
-            f"| `{st['table']}` | {st['rows']:,} | {st['translated']:,} | {st['bytes']:,} | {st['warnings']} |"
+            f"| `{st['table']}` | {st['rows']:,} | {st['translated']:,} | {st['skipped_ui']:,} | {st['bytes']:,} | {st['warnings']} |"
         )
     report_lines.extend(
         [
@@ -188,9 +195,12 @@ def rebuild_for_game_update(
     glossary: Glossary,
     batches_dir: Path,
     out_dir: Path,
+    *,
+    policies: dict[str, str] | None = None,
 ) -> RebuildResult:
     """Sync SQLite against a (possibly updated) Steam build and rebuild or export only delta batches."""
-    sync_rep = store.sync_from_game(game_dir, tables=tables)
+    sync_rep = store.sync_from_game(game_dir, tables=tables, policies=policies)
+    store.propagate_cross_table_duplicates(tables)
     pending = export_pending_batches(store, tables, batches_dir)
     if pending:
         return RebuildResult(sync_report=sync_rep, pending_batches=pending, build_result=None)

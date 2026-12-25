@@ -28,6 +28,7 @@ from cd_id_mod.runtime_installer import (
     stage_runtime_bundle,
     uninstall_runtime_bundle,
 )
+from cd_id_mod.selector import load_scope_policies, should_translate
 from cd_id_mod.store import TranslationStore
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -38,10 +39,14 @@ DEFAULT_GLOSSARY = REPO_ROOT / "config" / "glossary.toml"
 DEFAULT_SCOPE = REPO_ROOT / "config" / "scope_tier1.json"
 
 
-def _resolve_tables(args: argparse.Namespace) -> list[str]:
+def _resolve_policies(args: argparse.Namespace) -> dict[str, str]:
     if getattr(args, "tables", None):
-        return [t.strip() for t in args.tables.split(",") if t.strip()]
-    return load_scope(Path(args.scope))
+        return {t.strip(): "all" for t in args.tables.split(",") if t.strip()}
+    return load_scope_policies(Path(args.scope))
+
+
+def _resolve_tables(args: argparse.Namespace) -> list[str]:
+    return list(_resolve_policies(args).keys())
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
@@ -87,9 +92,9 @@ def cmd_smoke_stage(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    tables = _resolve_tables(args)
+    policies = _resolve_policies(args)
     with TranslationStore(Path(args.db)) as store:
-        rep = store.sync_from_game(Path(args.game_dir), tables=tables)
+        rep = store.sync_from_game(Path(args.game_dir), tables=list(policies.keys()), policies=policies)
     print(
         f"Synced {rep.tables_synced} tables: inserted={rep.inserted}, "
         f"unchanged={rep.unchanged}, source_changed={rep.source_changed}, deleted={rep.deleted}"
@@ -97,24 +102,63 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_preview_filter(args: argparse.Namespace) -> int:
+    policies = _resolve_policies(args)
+    game_dir = Path(args.game_dir)
+    pamt_by_name = {e.basename: e for e in parse_pamt(game_dir / "0020" / "0.pamt", full_paths=True)}
+    tot_in = tot_skip = tot_uniq = 0
+    for table_name, policy in policies.items():
+        if table_name not in pamt_by_name:
+            raise ValueError(f"Unknown table: {table_name}")
+        c = read_paloc_entry(pamt_by_name[table_name])
+        inc = [r.value for r in c.entries if should_translate(policy, r.value)]
+        exc = [r.value for r in c.entries if not should_translate(policy, r.value)]
+        uniq_inc = len(set(inc))
+        tot_in += len(inc)
+        tot_skip += len(exc)
+        tot_uniq += uniq_inc
+        print(
+            f"  {table_name:26s} | policy={policy:26s} | "
+            f"include={len(inc):6d} (uniq={uniq_inc:5d}) | skip_ui={len(exc):6d}"
+        )
+        if args.samples > 0:
+            for s in inc[: args.samples]:
+                print(f"    [+] {s.replace(chr(10), ' ')[:95]}")
+            for s in exc[: args.samples]:
+                print(f"    [-] {s.replace(chr(10), ' ')[:95]}")
+    print(f"TOTAL: include={tot_in} (uniq={tot_uniq}), skip_ui={tot_skip}")
+    return 0
+
+
+def cmd_dedup_cross_table(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    with TranslationStore(Path(args.db)) as store:
+        n = store.propagate_cross_table_duplicates(tables, translator=args.translator)
+    print(f"Cross-table dedup applied to {n} row(s) across {len(tables)} table(s)")
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     tables = _resolve_tables(args)
     with TranslationStore(Path(args.db)) as store:
         st = store.stats(tables=tables)
-    tot_all = tot_done = 0
+    tot_scope = tot_done = tot_skip = 0
     for t in tables:
-        c = st.get(t, {"untranslated": 0, "draft": 0, "audited": 0, "locked": 0})
-        total = sum(c.values())
+        c = st.get(t, {"untranslated": 0, "draft": 0, "audited": 0, "locked": 0, "skipped_ui": 0})
+        skip = c.get("skipped_ui", 0)
         done = c["draft"] + c["audited"] + c["locked"]
-        tot_all += total
+        scope = done + c["untranslated"]
+        tot_scope += scope
         tot_done += done
-        pct = (done / total * 100.0) if total else 0.0
+        tot_skip += skip
+        pct = (done / scope * 100.0) if scope else 100.0
         print(
-            f"  {t:26s} | {done:6d}/{total:6d} ({pct:5.1f}%) | "
-            f"untrans={c['untranslated']:5d} draft={c['draft']:5d} audited={c['audited']:5d} locked={c['locked']:5d}"
+            f"  {t:26s} | {done:6d}/{scope:6d} ({pct:5.1f}%) | "
+            f"untrans={c['untranslated']:5d} draft={c['draft']:5d} audited={c['audited']:5d} "
+            f"locked={c['locked']:5d} skip_ui={skip:5d}"
         )
-    tot_pct = (tot_done / tot_all * 100.0) if tot_all else 0.0
-    print(f"TOTAL: {tot_done}/{tot_all} ({tot_pct:.1f}%)")
+    tot_pct = (tot_done / tot_scope * 100.0) if tot_scope else 100.0
+    print(f"TOTAL: {tot_done}/{tot_scope} ({tot_pct:.1f}%) | skipped_ui={tot_skip}")
     return 0
 
 
@@ -267,7 +311,8 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_rebuild(args: argparse.Namespace) -> int:
-    tables = _resolve_tables(args)
+    policies = _resolve_policies(args)
+    tables = list(policies.keys())
     glossary = load_glossary(Path(args.glossary))
     with TranslationStore(Path(args.db)) as store:
         res = rebuild_for_game_update(
@@ -277,6 +322,7 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
             glossary,
             Path(args.batches_dir),
             Path(args.out_dir),
+            policies=policies,
         )
     sr = res.sync_report
     print(
@@ -344,6 +390,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--scope", default=str(DEFAULT_SCOPE))
     p_sync.add_argument("--tables", default="")
     p_sync.set_defaults(func=cmd_sync)
+
+    p_pf = sub.add_parser("preview-filter", help="Preview selective row filtering on mixed tables")
+    p_pf.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
+    p_pf.add_argument("--scope", required=True)
+    p_pf.add_argument("--tables", default="")
+    p_pf.add_argument("--samples", type=int, default=2)
+    p_pf.set_defaults(func=cmd_preview_filter)
+
+    p_dd = sub.add_parser("dedup-cross-table", help="Reuse identical translated strings across tables")
+    p_dd.add_argument("--db", default=str(DEFAULT_DB))
+    p_dd.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_dd.add_argument("--tables", default="")
+    p_dd.add_argument("--translator", default="cross-dedup")
+    p_dd.set_defaults(func=cmd_dedup_cross_table)
 
     p_st = sub.add_parser("status", help="Show translation coverage per table")
     p_st.add_argument("--db", default=str(DEFAULT_DB))

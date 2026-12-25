@@ -1,0 +1,22 @@
+{
+  "name": "full-story-and-hints",
+  "description": "Unified Tier 1 story/dialogue + Hints Core + Gameplay/Mission hints + Full Codex lore + World events. Pure UI labels, item names, and skill names remain untouched English.",
+  "tables": {
+    "stageclosedialog.paloc": "all",
+    "talktree.paloc": "all",
+    "narrationdialog.paloc": "all",
+    "sequencer.paloc": "all",
+    "questdialog.paloc": "all",
+    "gameadvice.paloc": "hints_gameadvice",
+    "failmessage.paloc": "hints_gameadvice",
+    "sublevel.paloc": "all",
+    "symboltext.paloc": "all",
+    "ui.paloc": "hints_ui",
+    "patterndescription.paloc": "hints_pattern",
+    "lookat.paloc": "hints_lookat",
+    "localstringinfo.paloc": "hints_localstring",
+    "quest.paloc": "hints_quest",
+    "knowledge.paloc": "hints_knowledge_codex",
+    "globalgameevent.paloc": "hints_globalgameevent"
+  }
+}

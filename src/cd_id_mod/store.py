@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Literal
 
 from cd_id_mod.codec import parse_pamt, read_game_build_id, read_paloc_entry
+from cd_id_mod.selector import should_translate
 from cd_id_mod.tokens import validate_tokens
 
-EntryStatus = Literal["untranslated", "draft", "audited", "locked"]
-VALID_STATUSES: frozenset[str] = frozenset({"untranslated", "draft", "audited", "locked"})
+EntryStatus = Literal["untranslated", "draft", "audited", "locked", "skipped_ui"]
+VALID_STATUSES: frozenset[str] = frozenset({"untranslated", "draft", "audited", "locked", "skipped_ui"})
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS entries (
     source_en TEXT NOT NULL,
     source_sha256 TEXT NOT NULL,
     target_id TEXT,
-    status TEXT NOT NULL CHECK(status IN ('untranslated', 'draft', 'audited', 'locked')),
+    status TEXT NOT NULL CHECK(status IN ('untranslated', 'draft', 'audited', 'locked', 'skipped_ui')),
     translator TEXT,
     notes TEXT,
     updated_at TEXT NOT NULL,
@@ -75,7 +76,25 @@ class TranslationStore:
         self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA synchronous=NORMAL;")
         self.conn.executescript(SCHEMA_SQL)
+        self._migrate_entries_check_if_needed()
         self.conn.commit()
+
+    def _migrate_entries_check_if_needed(self) -> None:
+        row = self.conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='entries'"
+        ).fetchone()
+        if row is None or "'skipped_ui'" in str(row["sql"]):
+            return
+        with self.conn:
+            self.conn.execute("ALTER TABLE entries RENAME TO entries_old")
+            self.conn.executescript(SCHEMA_SQL)
+            self.conn.execute(
+                "INSERT INTO entries(table_name, tag, key, row_order, source_en, source_sha256, "
+                "target_id, status, translator, notes, updated_at) "
+                "SELECT table_name, tag, key, row_order, source_en, source_sha256, "
+                "target_id, status, translator, notes, updated_at FROM entries_old"
+            )
+            self.conn.execute("DROP TABLE entries_old")
 
     def close(self) -> None:
         self.conn.close()
@@ -98,8 +117,14 @@ class TranslationStore:
         row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return str(row["value"]) if row else None
 
-    def sync_table_rows(self, table_name: str, rows: list[tuple[int, str, str]]) -> SyncReport:
-        """Idempotently align a table's stock rows against SQLite."""
+    def sync_table_rows(
+        self,
+        table_name: str,
+        rows: list[tuple[int, str, str]],
+        *,
+        policy: str = "all",
+    ) -> SyncReport:
+        """Idempotently align a table's stock rows against SQLite under a row policy."""
         now = _utc_now()
         existing = {
             (int(r["tag"]), str(r["key"])): (str(r["source_sha256"]), r["target_id"], str(r["status"]))
@@ -116,30 +141,47 @@ class TranslationStore:
                 pk = (tag, key)
                 seen.add(pk)
                 sha = _sha256_text(source_en)
+                want_trans = should_translate(policy, source_en)
+                default_status = "untranslated" if want_trans else "skipped_ui"
                 prev = existing.get(pk)
                 if prev is None:
                     self.conn.execute(
                         "INSERT INTO entries(table_name, tag, key, row_order, source_en, source_sha256, "
                         "target_id, status, translator, notes, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, NULL, 'untranslated', NULL, NULL, ?)",
-                        (table_name, tag, key, row_order, source_en, sha, now),
+                        "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
+                        (table_name, tag, key, row_order, source_en, sha, default_status, now),
                     )
                     inserted += 1
                 else:
-                    prev_sha, prev_target, _prev_status = prev
+                    prev_sha, prev_target, prev_status = prev
                     if prev_sha == sha:
-                        self.conn.execute(
-                            "UPDATE entries SET row_order = ? WHERE table_name = ? AND tag = ? AND key = ?",
-                            (row_order, table_name, tag, key),
-                        )
+                        # Handle policy transitions safely without discarding translated rows
+                        if prev_status == "skipped_ui" and want_trans:
+                            new_status = "draft" if prev_target is not None else "untranslated"
+                            self.conn.execute(
+                                "UPDATE entries SET row_order = ?, status = ?, updated_at = ? "
+                                "WHERE table_name = ? AND tag = ? AND key = ?",
+                                (row_order, new_status, now, table_name, tag, key),
+                            )
+                        elif prev_status == "untranslated" and not want_trans:
+                            self.conn.execute(
+                                "UPDATE entries SET row_order = ?, status = 'skipped_ui', updated_at = ? "
+                                "WHERE table_name = ? AND tag = ? AND key = ?",
+                                (row_order, now, table_name, tag, key),
+                            )
+                        else:
+                            self.conn.execute(
+                                "UPDATE entries SET row_order = ? WHERE table_name = ? AND tag = ? AND key = ?",
+                                (row_order, table_name, tag, key),
+                            )
                         unchanged += 1
                     else:
                         note = f"previous_target={prev_target}" if prev_target else None
                         self.conn.execute(
                             "UPDATE entries SET row_order = ?, source_en = ?, source_sha256 = ?, "
-                            "target_id = NULL, status = 'untranslated', notes = ?, updated_at = ? "
+                            "target_id = NULL, status = ?, notes = ?, updated_at = ? "
                             "WHERE table_name = ? AND tag = ? AND key = ?",
-                            (row_order, source_en, sha, note, now, table_name, tag, key),
+                            (row_order, source_en, sha, default_status, note, now, table_name, tag, key),
                         )
                         source_changed += 1
 
@@ -158,12 +200,20 @@ class TranslationStore:
             deleted=len(obsolete),
         )
 
-    def sync_from_game(self, game_dir: Path, tables: list[str] | None = None) -> SyncReport:
+    def sync_from_game(
+        self,
+        game_dir: Path,
+        tables: list[str] | None = None,
+        *,
+        policies: dict[str, str] | None = None,
+    ) -> SyncReport:
         build = read_game_build_id(game_dir)
         self.set_meta("exe_size", str(build.exe_size))
         self.set_meta("pe_timestamp", f"0x{build.pe_timestamp:08X}")
         self.set_meta("paver_hex", build.paver_hex)
 
+        if policies is not None and tables is None:
+            tables = list(policies.keys())
         wanted = set(tables) if tables is not None else None
         pamt_entries = parse_pamt(game_dir / "0020" / "0.pamt", full_paths=True)
         available = {e.basename for e in pamt_entries}
@@ -177,7 +227,8 @@ class TranslationStore:
                 continue
             container = read_paloc_entry(pe)
             rows = [(r.tag, r.key, r.value) for r in container.entries]
-            rep = self.sync_table_rows(pe.basename, rows)
+            policy = policies.get(pe.basename, "all") if policies else "all"
+            rep = self.sync_table_rows(pe.basename, rows, policy=policy)
             tot_t += rep.tables_synced
             tot_ins += rep.inserted
             tot_unc += rep.unchanged
@@ -283,6 +334,45 @@ class TranslationStore:
             )
             return cur.rowcount
 
+    def propagate_cross_table_duplicates(
+        self,
+        target_tables: list[str],
+        *,
+        translator: str = "cross-dedup",
+    ) -> int:
+        """Reuse verified translations for identical source_sha256 strings across tables."""
+        now = _utc_now()
+        total = 0
+        with self.conn:
+            for table_name in target_tables:
+                cur = self.conn.execute(
+                    """
+                    UPDATE entries
+                    SET target_id = (
+                        SELECT src.target_id FROM entries AS src
+                        WHERE src.source_sha256 = entries.source_sha256
+                          AND src.target_id IS NOT NULL
+                          AND src.status IN ('locked', 'audited', 'draft')
+                        ORDER BY CASE src.status WHEN 'locked' THEN 1 WHEN 'audited' THEN 2 ELSE 3 END
+                        LIMIT 1
+                    ),
+                    status = 'draft',
+                    translator = ?,
+                    updated_at = ?
+                    WHERE table_name = ?
+                      AND status = 'untranslated'
+                      AND EXISTS (
+                        SELECT 1 FROM entries AS src
+                        WHERE src.source_sha256 = entries.source_sha256
+                          AND src.target_id IS NOT NULL
+                          AND src.status IN ('locked', 'audited', 'draft')
+                      )
+                    """,
+                    (translator, now, table_name),
+                )
+                total += cur.rowcount
+        return total
+
     def export_jsonl_gz(self, out_path: Path, tables: list[str] | None = None) -> int:
         """Export translated rows to a deterministic gzipped JSONL backup."""
         import gzip
@@ -292,7 +382,7 @@ class TranslationStore:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         sql = (
             "SELECT table_name, tag, key, source_sha256, target_id, status, translator "
-            "FROM entries WHERE target_id IS NOT NULL AND status != 'untranslated' "
+            "FROM entries WHERE target_id IS NOT NULL AND status NOT IN ('untranslated', 'skipped_ui') "
             "ORDER BY table_name, tag, key"
         )
         wanted = set(tables) if tables is not None else None
@@ -356,6 +446,6 @@ class TranslationStore:
             t = str(row["table_name"])
             if tables is not None and t not in tables:
                 continue
-            out.setdefault(t, {"untranslated": 0, "draft": 0, "audited": 0, "locked": 0})
+            out.setdefault(t, {"untranslated": 0, "draft": 0, "audited": 0, "locked": 0, "skipped_ui": 0})
             out[t][str(row["status"])] = int(row["cnt"])
         return out
