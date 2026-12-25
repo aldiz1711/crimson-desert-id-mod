@@ -139,13 +139,19 @@ skipped_count = len(batch_ids) - len(pending_ids)
 log(f"Target={table_prefix or 'custom'}: total={len(batch_ids)}, already_valid={skipped_count}, pending={len(pending_ids)}, concurrency={concurrency}")
 
 all_results = []
+quota_hit = False
 for wave_idx in range(0, len(pending_ids), concurrency):
+    if quota_hit:
+        log(f"Stopping before wave {wave_idx // concurrency + 1}: quota exhausted")
+        break
     chunk = pending_ids[wave_idx : wave_idx + concurrency]
     phase(f"Wave {wave_idx // concurrency + 1}: {chunk[0]}..{chunk[-1]} ({len(chunk)} batches)")
     wave_res = await parallel(chunk, translate_one)
     all_results.extend(wave_res)
     wave_ok = sum(1 for r in wave_res if r.get("ok"))
     log(f"Wave {wave_idx // concurrency + 1} done: {wave_ok}/{len(wave_res)} ok")
+    if any("429" in str(r.get("notes", "")) or "RESOURCE_EXHAUSTED" in str(r.get("notes", "")) for r in wave_res):
+        quota_hit = True
 
 ok_total = skipped_count + sum(1 for r in all_results if r.get("ok"))
 failed_ids = [r["batch_id"] for r in all_results if not r.get("ok")]
