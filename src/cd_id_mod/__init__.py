@@ -1,3 +1,3 @@
-"""Crimson Desert Bahasa Indonesia story-only localization mod toolchain."""
+"""Crimson Desert Bahasa Indonesia localization mod toolchain."""
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"

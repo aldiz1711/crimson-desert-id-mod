@@ -108,9 +108,7 @@ def _write_out_json(batch_id: str, table_name: str, trans_map: dict[str, str], o
 def _format_compact_prompt(batch_id: str, table_name: str, items: list[dict]) -> str:
     lines = [
         f"Translate ALL {len(items)} lines of `{table_name}` (batch `{batch_id}`) into natural Bahasa Indonesia.",
-        "Return `{{\"translations\": [{{\"i\": 0, \"id\": \"...\"}}, ...]}}` via `finish` with EVERY index 0..{max_i}. No tool calls.".format(
-            max_i=len(items) - 1
-        ),
+        f"Return `{{\"translations\": [{{\"i\": 0, \"id\": \"...\"}}, ...]}}` via `finish` with EVERY index 0..{len(items) - 1}. No tool calls.",
         "",
     ]
     for idx, it in enumerate(items):
@@ -181,7 +179,8 @@ async def run_worker_group(group_idx: int, group_batch_ids: list[str]) -> list[d
                             f"Fix ONLY these {len(fix_indices)} index/indices and return them in `translations` via `finish` (no tool calls):",
                         ]
                         for idx in fix_indices:
-                            fix_lines.append(f"{idx}\t{str(items[idx]['en']).replace(chr(10), '\\n')}")
+                            en_escaped = str(items[idx]["en"]).replace("\n", "\\n")
+                            fix_lines.append(f"{idx}\t{en_escaped}")
                         fix_resp = await worker("\n".join(fix_lines), BATCH_SCHEMA)
                         for rec in fix_resp.get("translations", []):
                             ridx = int(rec["i"])

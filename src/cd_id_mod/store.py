@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -69,7 +69,7 @@ def _sha256_text(text: str) -> str:
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class TranslationStore:
@@ -106,7 +106,7 @@ class TranslationStore:
     def close(self) -> None:
         self.conn.close()
 
-    def __enter__(self) -> "TranslationStore":
+    def __enter__(self) -> TranslationStore:
         return self
 
     def __exit__(self, *args: object) -> None:

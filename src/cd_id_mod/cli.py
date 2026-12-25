@@ -64,7 +64,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         container = read_paloc_entry(entry)
         tags = sorted({r.tag for r in container.entries})
         total += len(container.entries)
-        print(f"  {entry.basename:30s} | tag={str(tags):6s} | rows={len(container.entries):6d} | {entry.path}")
+        print(f"  {entry.basename:30s} | tag={tags!s:6s} | rows={len(container.entries):6d} | {entry.path}")
     print(f"Total: {len(entries)} tables, {total} rows")
     return 0
 

@@ -115,9 +115,15 @@ def should_translate(policy: str, text: str) -> bool:
         # Skill usage tutorials ({Key:...}), crafting instructions, and combat mechanic sentences
         if has_ctrl or _CRAFTING_HEADER_RE.match(stripped):
             return True
-        if has_sent and ("{Static" in stripped or "{static" in stripped or "Super Armor" in stripped or "damage" in stripped.lower() or "stamina" in stripped.lower() or "guard" in stripped.lower() or "attack" in stripped.lower()):
-            return True
-        return False
+        return has_sent and (
+            "{Static" in stripped
+            or "{static" in stripped
+            or "Super Armor" in stripped
+            or "damage" in stripped.lower()
+            or "stamina" in stripped.lower()
+            or "guard" in stripped.lower()
+            or "attack" in stripped.lower()
+        )
 
     if policy == "hints_knowledge_codex":
         # Mechanics + full codex/lore prose paragraphs; keep short item/place/skill titles in English
