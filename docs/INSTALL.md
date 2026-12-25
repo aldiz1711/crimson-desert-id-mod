@@ -10,7 +10,7 @@ This guide covers installing and uninstalling the Bahasa Indonesia localization 
 
 ## Windows installation with CDUMM (recommended)
 
-1. Download `CrimsonDesert-BahasaIndonesia-StoryAndHints-v1.0.0-build27471360.zip` (or `StoryOnly` for dialogue only) from [GitHub Releases](https://github.com/aldiz1711/crimson-desert-id-mod/releases).
+1. Download `CrimsonDesert-BahasaIndonesia-StoryAndHints-v1.0.0-build27471360.zip` (or `StoryOnly` for dialogue only) from [NexusMods](https://www.nexusmods.com/crimsondesert/mods/5219) or [GitHub Releases](https://github.com/aldiz1711/crimson-desert-id-mod/releases).
 2. Install and open **CDUMM**.
 3. Open **Settings > Game** and enable **Runtime plugin**. This setting is required on game `2.07.03` because `meta/0.papgt` is cryptographically signed.
 4. Drag and drop the downloaded ZIP archive onto the CDUMM window (or use **Mod Manager Download** on NexusMods).

@@ -111,7 +111,10 @@ def test_nexusmods_media_assets_dimensions_and_size() -> None:
         size = img.stat().st_size
         assert 0 < size <= _MAX_IMAGE_BYTES, f"{entry['path']} size {size} exceeds 2 MB limit"
         w, h = _image_dimensions(img)
-        assert w >= 1280 and h >= 720, f"{entry['path']} dimensions {w}x{h} below 1280x720"
-        if entry["role"] == "cover":
-            ratio = w / h
-            assert abs(ratio - (16 / 9)) < 0.02, f"Cover banner aspect ratio {ratio:.3f} is not 16:9"
+        if entry["role"] == "header":
+            assert w == 1300 and h == 372, f"Header banner {w}x{h} != 1300x372"
+        else:
+            assert w >= 1280 and h >= 720, f"{entry['path']} dimensions {w}x{h} below 1280x720"
+            if entry["role"] == "cover":
+                ratio = w / h
+                assert abs(ratio - (16 / 9)) < 0.02, f"Cover banner aspect ratio {ratio:.3f} is not 16:9"

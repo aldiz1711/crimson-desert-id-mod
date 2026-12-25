@@ -1,11 +1,13 @@
 {
-  "mod_name": "Crimson Desert - Bahasa Indonesia (Story, Hints & Codex)",
+  "mod_name": "Crimson Desert - Bahasa Indonesia (Story Hints and Codex)",
+  "nexus_mod_id": 5219,
+  "nexus_url": "https://www.nexusmods.com/crimsondesert/mods/5219",
   "short_description": "Terjemahan Bahasa Indonesia untuk 73.536 baris dialog cerita, tutorial, petunjuk misi, quest, dan kodeks Pywel (game v2.07.03). Menu UI, nama item, dan nama skill tetap Inggris agar cocok dengan wiki dan panduan. Open-source MIT, aman via CDUMM Runtime.",
   "game": "Crimson Desert",
   "category": "User Interface",
   "language": "Indonesian",
   "version": "1.0.0",
-  "author": "Zidane Adhitya (imagination1711)",
+  "author": "Zidane Adhitya",
   "source_repo": "https://github.com/aldiz1711/crimson-desert-id-mod",
   "tags": [
     "Translation",
@@ -50,9 +52,14 @@
   ],
   "media": [
     {
+      "role": "header",
+      "path": "assets/nexusmods/header-1300x372.jpg",
+      "caption": "NexusMods page header banner (1300x372)"
+    },
+    {
       "role": "cover",
       "path": "assets/nexusmods/banner.jpg",
-      "caption": "Crimson Desert - Bahasa Indonesia (Story, Hints & Codex) v1.0.0"
+      "caption": "Crimson Desert - Bahasa Indonesia (Story Hints and Codex) v1.0.0"
     },
     {
       "role": "gallery",
