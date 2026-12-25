@@ -150,7 +150,11 @@ for wave_idx in range(0, len(pending_ids), concurrency):
     all_results.extend(wave_res)
     wave_ok = sum(1 for r in wave_res if r.get("ok"))
     log(f"Wave {wave_idx // concurrency + 1} done: {wave_ok}/{len(wave_res)} ok")
-    if any("429" in str(r.get("notes", "")) or "RESOURCE_EXHAUSTED" in str(r.get("notes", "")) for r in wave_res):
+    if any(
+        (not r.get("ok"))
+        and ("HTTP 429" in str(r.get("notes", "")) or "RESOURCE_EXHAUSTED" in str(r.get("notes", "")))
+        for r in wave_res
+    ):
         quota_hit = True
 
 ok_total = skipped_count + sum(1 for r in all_results if r.get("ok"))
