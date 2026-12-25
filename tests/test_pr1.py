@@ -104,6 +104,19 @@ def test_store_idempotent_sync_and_source_change_invalidation(tmp_path: Path) ->
         assert fetched["boss_new"]["status"] == "untranslated"
         assert "boss_old" not in fetched
 
+        # Portable gzipped snapshot export & restore (only boss_001 remains translated after boss_002 source changed)
+        snap = tmp_path / "snap.jsonl.gz"
+        assert store.export_jsonl_gz(snap) == 1
+
+    db2 = tmp_path / "restored.db"
+    with TranslationStore(db2) as store2:
+        store2.sync_table_rows("stageclosedialog.paloc", rows_v2)
+        applied, skipped = store2.load_jsonl_gz(snap)
+        assert applied == 1 and skipped == 0
+        restored = {r["key"]: r for r in store2.fetch_rows("stageclosedialog.paloc")}
+        assert restored["boss_001"]["target_id"] == "Kembali ke sini!"
+        assert restored["boss_002"]["target_id"] is None
+
 
 @pytest.mark.skipif(not (LIVE_GAME_DIR / "0020" / "0.pamt").is_file(), reason="Live game not present")
 def test_live_extract_and_group_tier1(tmp_path: Path) -> None:

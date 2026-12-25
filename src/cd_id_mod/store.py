@@ -137,7 +137,7 @@ class TranslationStore:
                         note = f"previous_target={prev_target}" if prev_target else None
                         self.conn.execute(
                             "UPDATE entries SET row_order = ?, source_en = ?, source_sha256 = ?, "
-                            "status = 'untranslated', notes = ?, updated_at = ? "
+                            "target_id = NULL, status = 'untranslated', notes = ?, updated_at = ? "
                             "WHERE table_name = ? AND tag = ? AND key = ?",
                             (row_order, source_en, sha, note, now, table_name, tag, key),
                         )
@@ -277,6 +277,72 @@ class TranslationStore:
                 (translator, now, table_name),
             )
             return cur.rowcount
+
+    def export_jsonl_gz(self, out_path: Path, tables: list[str] | None = None) -> int:
+        """Export translated rows to a deterministic gzipped JSONL backup."""
+        import gzip
+        import io
+        import json
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        sql = (
+            "SELECT table_name, tag, key, source_sha256, target_id, status, translator "
+            "FROM entries WHERE target_id IS NOT NULL AND status != 'untranslated' "
+            "ORDER BY table_name, tag, key"
+        )
+        wanted = set(tables) if tables else None
+        count = 0
+        tmp = out_path.with_name(out_path.name + ".tmp")
+        with gzip.GzipFile(tmp, "wb", mtime=0) as gz, io.TextIOWrapper(gz, encoding="utf-8") as fh:
+            for row in self.conn.execute(sql):
+                if wanted is not None and str(row["table_name"]) not in wanted:
+                    continue
+                rec = {
+                    "table": str(row["table_name"]),
+                    "tag": int(row["tag"]),
+                    "key": str(row["key"]),
+                    "sha": str(row["source_sha256"]),
+                    "id": str(row["target_id"]),
+                    "status": str(row["status"]),
+                    "translator": row["translator"],
+                }
+                fh.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+                count += 1
+        tmp.replace(out_path)
+        return count
+
+    def load_jsonl_gz(self, in_path: Path) -> tuple[int, int]:
+        """Restore translations from a gzipped JSONL snapshot when source_sha256 matches."""
+        import gzip
+        import json
+
+        applied = skipped = 0
+        now = _utc_now()
+        with gzip.open(in_path, "rt", encoding="utf-8") as fh, self.conn:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                cur = self.conn.execute(
+                    "UPDATE entries SET target_id = ?, status = ?, translator = ?, updated_at = ? "
+                    "WHERE table_name = ? AND tag = ? AND key = ? AND source_sha256 = ? AND status != 'locked'",
+                    (
+                        rec["id"],
+                        rec.get("status", "draft"),
+                        rec.get("translator", "snapshot"),
+                        now,
+                        rec["table"],
+                        int(rec["tag"]),
+                        rec["key"],
+                        rec["sha"],
+                    ),
+                )
+                if cur.rowcount:
+                    applied += 1
+                else:
+                    skipped += 1
+        return applied, skipped
 
     def stats(self, tables: list[str] | None = None) -> dict[str, dict[str, int]]:
         out: dict[str, dict[str, int]] = {}

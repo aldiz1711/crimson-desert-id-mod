@@ -12,7 +12,7 @@ from cd_id_mod.tokens import validate_tokens
 
 Severity = Literal["error", "warn"]
 
-_STUTTER_RE = re.compile(r"\b([a-zA-Z]{2,})\s+\1\b", re.IGNORECASE)
+_STUTTER_RE = re.compile(r"\b([a-zA-Z]{2,})[ \t]+\1\b", re.IGNORECASE)
 _EN_FUNCTION_WORDS = frozenset(
     {
         "the",
@@ -72,8 +72,12 @@ def load_glossary(path: Path) -> Glossary:
     return Glossary(keep_nouns=keep, terms=terms, forbidden_substrings=forbidden)
 
 
+_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+
+
 def _strip_tokens(text: str) -> str:
-    return _TOKEN_STRIP_RE.sub(" ", text).strip()
+    no_br = _BR_RE.sub("\n", text)
+    return _TOKEN_STRIP_RE.sub(" ", no_br).strip()
 
 
 def lint_entry(

@@ -68,3 +68,13 @@ def test_linter_catches_tokens_untranslated_markers_and_leaks() -> None:
         g,
     )
     assert any(f.rule == "repeated_word" for f in f_stut)
+
+    # Line-break separated section heading + item name must not trigger repeated_word
+    f_heading = lint_entry(
+        "narrationdialog.paloc",
+        "k7",
+        "- Cannons<br/>Rhinard Cannon",
+        "- Meriam<br/>Meriam Rhinard",
+        g,
+    )
+    assert not any(f.rule == "repeated_word" for f in f_heading)

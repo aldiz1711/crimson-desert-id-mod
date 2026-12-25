@@ -281,6 +281,21 @@ def cmd_rebuild(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_snapshot(args: argparse.Namespace) -> int:
+    tables = _resolve_tables(args)
+    with TranslationStore(Path(args.db)) as store:
+        count = store.export_jsonl_gz(Path(args.out), tables=tables)
+    print(f"Exported {count} translated rows to {args.out}")
+    return 0
+
+
+def cmd_load_snapshot(args: argparse.Namespace) -> int:
+    with TranslationStore(Path(args.db)) as store:
+        applied, skipped = store.load_jsonl_gz(Path(args.in_file))
+    print(f"Loaded snapshot {args.in_file}: applied={applied}, skipped={skipped}")
+    return 0
+
+
 def cmd_install_runtime(args: argparse.Namespace) -> int:
     actions = install_runtime_bundle(
         Path(args.game_dir),
@@ -386,6 +401,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_reb.add_argument("--batches-dir", default="work/delta-batches")
     p_reb.add_argument("--out-dir", default="dist/build-27471360-tier1")
     p_reb.set_defaults(func=cmd_rebuild)
+
+    p_exps = sub.add_parser("export-snapshot", help="Export SQLite translations to portable gzipped JSONL")
+    p_exps.add_argument("--db", default=str(DEFAULT_DB))
+    p_exps.add_argument("--scope", default=str(DEFAULT_SCOPE))
+    p_exps.add_argument("--tables", default="")
+    p_exps.add_argument("--out", default="translations/tier1_id.jsonl.gz")
+    p_exps.set_defaults(func=cmd_export_snapshot)
+
+    p_lds = sub.add_parser("load-snapshot", help="Load portable gzipped JSONL translations into SQLite")
+    p_lds.add_argument("--db", default=str(DEFAULT_DB))
+    p_lds.add_argument("--in-file", required=True)
+    p_lds.set_defaults(func=cmd_load_snapshot)
 
     p_inst = sub.add_parser("install-runtime", help="Install staged bundle via CdummRuntime.asi")
     p_inst.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
