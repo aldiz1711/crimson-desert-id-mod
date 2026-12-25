@@ -3,6 +3,7 @@
 [Baca dalam Bahasa Indonesia](README.id.md)
 
 [![CI](https://github.com/aldiz1711/crimson-desert-id-mod/actions/workflows/ci.yml/badge.svg)](https://github.com/aldiz1711/crimson-desert-id-mod/actions/workflows/ci.yml)
+[![NexusMods](https://img.shields.io/badge/NexusMods-Mod%20%235219-DA8E35.svg)](https://www.nexusmods.com/crimsondesert/mods/5219)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Game Build](https://img.shields.io/badge/Crimson%20Desert-2.07.03%20%28build%2027471360%29-8B1E1E.svg)](docs/ARCHITECTURE.md)
 [![Translated Rows](https://img.shields.io/badge/Translated-73%2C536%20rows-16A34A.svg)](#translation-scope)
@@ -21,7 +22,7 @@ This mod translates **73,536 rows** across story dialogue, cutscenes, control tu
 
 > **Requires [CDUMM (Crimson Desert Ultimate Mods Manager)](https://www.nexusmods.com/crimsondesert/mods/207).** Crimson Desert `2.07.03` signs `meta/0.papgt`, so this mod loads at runtime via `CdummRuntime.asi` without modifying any vanilla game archive.
 
-1. Download the latest `CrimsonDesert-BahasaIndonesia-StoryAndHints-v*.zip` from [GitHub Releases](https://github.com/aldiz1711/crimson-desert-id-mod/releases).
+1. Download the latest `CrimsonDesert-BahasaIndonesia-StoryAndHints-v*.zip` from [NexusMods](https://www.nexusmods.com/crimsondesert/mods/5219) or [GitHub Releases](https://github.com/aldiz1711/crimson-desert-id-mod/releases).
 2. Install and open **CDUMM**, then turn on **Settings > Game > Runtime plugin**.
 3. Drag and drop the ZIP archive into CDUMM and click **Apply**.
 4. **Linux and Steam Deck (Proton) only:** set Steam Launch Options for Crimson Desert to:

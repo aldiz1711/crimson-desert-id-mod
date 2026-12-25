@@ -32,6 +32,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/aldiz1711/crimson-desert-id-mod"
+NexusMods = "https://www.nexusmods.com/crimsondesert/mods/5219"
 Repository = "https://github.com/aldiz1711/crimson-desert-id-mod"
 Issues = "https://github.com/aldiz1711/crimson-desert-id-mod/issues"
 Changelog = "https://github.com/aldiz1711/crimson-desert-id-mod/blob/main/CHANGELOG.md"
