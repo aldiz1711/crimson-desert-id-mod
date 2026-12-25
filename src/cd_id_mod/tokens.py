@@ -7,7 +7,7 @@ from collections import Counter
 
 _BRACE_RE = re.compile(r"\{[^}]+\}")
 _ANGLE_TAG_RE = re.compile(r"<[^>]+>")
-_PCT_RE = re.compile(r"(?:%%|%[0-9]+#?|%[a-zA-Z])")
+_PCT_RE = re.compile(r"(?:%%|%[0-9]*#|%[0-9]+|%[a-zA-Z])")
 
 
 def _brace_namespace(token: str) -> str:

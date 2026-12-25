@@ -16,12 +16,7 @@ from cd_id_mod.tokens import validate_tokens
 EntryStatus = Literal["untranslated", "draft", "audited", "locked", "skipped_ui"]
 VALID_STATUSES: frozenset[str] = frozenset({"untranslated", "draft", "audited", "locked", "skipped_ui"})
 
-SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS meta (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
+ENTRIES_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS entries (
     table_name TEXT NOT NULL,
     tag INTEGER NOT NULL,
@@ -35,12 +30,22 @@ CREATE TABLE IF NOT EXISTS entries (
     notes TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (table_name, tag, key)
-);
-
-CREATE INDEX IF NOT EXISTS idx_entries_table_status ON entries(table_name, status);
-CREATE INDEX IF NOT EXISTS idx_entries_table_order ON entries(table_name, row_order);
-CREATE INDEX IF NOT EXISTS idx_entries_source_sha ON entries(source_sha256);
+)
 """
+
+INDEX_SQLS = (
+    "CREATE INDEX IF NOT EXISTS idx_entries_table_status ON entries(table_name, status)",
+    "CREATE INDEX IF NOT EXISTS idx_entries_table_order ON entries(table_name, row_order)",
+    "CREATE INDEX IF NOT EXISTS idx_entries_source_sha ON entries(source_sha256)",
+)
+
+SCHEMA_SQL = (
+    "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n"
+    + ENTRIES_TABLE_SQL
+    + ";\n"
+    + ";\n".join(INDEX_SQLS)
+    + ";\n"
+)
 
 
 @dataclass(frozen=True)
@@ -87,7 +92,7 @@ class TranslationStore:
             return
         with self.conn:
             self.conn.execute("ALTER TABLE entries RENAME TO entries_old")
-            self.conn.executescript(SCHEMA_SQL)
+            self.conn.execute(ENTRIES_TABLE_SQL)
             self.conn.execute(
                 "INSERT INTO entries(table_name, tag, key, row_order, source_en, source_sha256, "
                 "target_id, status, translator, notes, updated_at) "
@@ -95,6 +100,8 @@ class TranslationStore:
                 "target_id, status, translator, notes, updated_at FROM entries_old"
             )
             self.conn.execute("DROP TABLE entries_old")
+            for idx_sql in INDEX_SQLS:
+                self.conn.execute(idx_sql)
 
     def close(self) -> None:
         self.conn.close()
@@ -163,7 +170,7 @@ class TranslationStore:
                                 "WHERE table_name = ? AND tag = ? AND key = ?",
                                 (row_order, new_status, now, table_name, tag, key),
                             )
-                        elif prev_status == "untranslated" and not want_trans:
+                        elif prev_status not in ("skipped_ui", "locked") and not want_trans:
                             self.conn.execute(
                                 "UPDATE entries SET row_order = ?, status = 'skipped_ui', updated_at = ? "
                                 "WHERE table_name = ? AND tag = ? AND key = ?",
@@ -421,7 +428,8 @@ class TranslationStore:
                 rec = json.loads(line)
                 cur = self.conn.execute(
                     "UPDATE entries SET target_id = ?, status = ?, translator = ?, updated_at = ? "
-                    "WHERE table_name = ? AND tag = ? AND key = ? AND source_sha256 = ? AND status != 'locked'",
+                    "WHERE table_name = ? AND tag = ? AND key = ? AND source_sha256 = ? "
+                    "AND status NOT IN ('locked', 'skipped_ui')",
                     (
                         rec["id"],
                         rec.get("status", "draft"),

@@ -19,7 +19,6 @@ from cd_id_mod.pipeline import (
     audit_store,
     export_pending_batches,
     import_batch_file,
-    load_scope,
     validate_batch_output,
 )
 from cd_id_mod.runtime_installer import (
@@ -40,9 +39,11 @@ DEFAULT_SCOPE = REPO_ROOT / "config" / "scope_tier1.json"
 
 
 def _resolve_policies(args: argparse.Namespace) -> dict[str, str]:
+    scope_policies = load_scope_policies(Path(args.scope)) if getattr(args, "scope", None) else {}
     if getattr(args, "tables", None):
-        return {t.strip(): "all" for t in args.tables.split(",") if t.strip()}
-    return load_scope_policies(Path(args.scope))
+        requested = [t.strip() for t in args.tables.split(",") if t.strip()]
+        return {t: scope_policies.get(t, "all") for t in requested}
+    return scope_policies
 
 
 def _resolve_tables(args: argparse.Namespace) -> list[str]:
@@ -183,15 +184,16 @@ def cmd_export_batches(args: argparse.Namespace) -> int:
 def cmd_validate_batch(args: argparse.Namespace) -> int:
     glossary = load_glossary(Path(args.glossary))
     val = validate_batch_output(Path(args.in_file), Path(args.out_file), glossary)
+    limit = int(getattr(args, "max_errors", 10))
     print(
         f"{val.batch_id}: ok={val.ok} missing={len(val.missing_keys)} "
         f"extra={len(val.extra_keys)} errors={len(val.errors)} warnings={len(val.warnings)}"
     )
-    for k in val.missing_keys[:5]:
+    for k in val.missing_keys[:limit]:
         print(f"  MISSING: {k}")
-    for k in val.extra_keys[:5]:
+    for k in val.extra_keys[:limit]:
         print(f"  EXTRA: {k}")
-    for e in val.errors[:10]:
+    for e in val.errors[:limit]:
         print(f"  ERROR [{e.rule}] {e.key}: {e.detail}")
     for w in val.warnings[:5]:
         print(f"  WARN  [{w.rule}] {w.key}: {w.detail}")
@@ -424,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--in-file", required=True)
     p_val.add_argument("--out-file", required=True)
     p_val.add_argument("--glossary", default=str(DEFAULT_GLOSSARY))
+    p_val.add_argument("--max-errors", type=int, default=10)
     p_val.set_defaults(func=cmd_validate_batch)
 
     p_imp = sub.add_parser("import-batch", help="Validate and import a translated batch into SQLite")

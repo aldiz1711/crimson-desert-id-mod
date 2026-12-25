@@ -44,11 +44,14 @@ def _has_real_sentence_punct(text: str) -> bool:
         return False
     if any(sep in plain for sep in (". ", "! ", "? ", "\n")):
         return True
-    if plain[-1] in ("!", "?"):
+    trimmed = plain.rstrip('"\')]}')
+    if not trimmed:
+        return False
+    if trimmed[-1] in ("!", "?"):
         return True
-    if plain.endswith("."):
-        words = plain.split()
-        if len(plain) <= 2:
+    if trimmed.endswith("."):
+        words = trimmed.split()
+        if len(trimmed) <= 2:
             return False
         if words and _ACRONYM_DOT_RE.match(words[-1]):
             return False
