@@ -10,7 +10,7 @@ import pytest
 from cd_id_mod.builder import build_runtime_mod, rebuild_for_game_update
 from cd_id_mod.codec import parse_paloc_container
 from cd_id_mod.linter import load_glossary
-from cd_id_mod.pipeline import export_pending_batches, import_batch_file
+from cd_id_mod.pipeline import audit_store, export_pending_batches, import_batch_file, validate_batch_output
 from cd_id_mod.store import TranslationStore
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,8 +49,31 @@ def test_export_validate_import_and_dedup_roundtrip(tmp_path: Path) -> None:
         assert rep is not None and rep.applied == 2
         assert dups == 1  # boss_002 auto-propagated
 
-        # Exporting again should produce 0 pending batches (idempotent!)
-        assert export_pending_batches(store, ["stageclosedialog.paloc"], tmp_path / "batches2") == []
+        # Exporting again should produce 0 pending batches and clear stale batch files
+        assert export_pending_batches(store, ["stageclosedialog.paloc"], tmp_path / "batches") == []
+        assert list((tmp_path / "batches").glob("stageclosedialog_*.json")) == []
+
+
+def test_non_string_translation_rejected_and_empty_audit_fails(tmp_path: Path) -> None:
+    db = tmp_path / "empty.db"
+    glossary = load_glossary(CONFIG_DIR / "glossary.toml")
+    with TranslationStore(db) as store:
+        empty_findings = audit_store(store, ["stageclosedialog.paloc"], glossary)
+        assert any(f.rule == "empty_table" and f.severity == "error" for f in empty_findings)
+
+    in_path = tmp_path / "b.in.json"
+    out_path = tmp_path / "b.out.json"
+    in_path.write_text(
+        json.dumps({"batch_id": "b", "table_name": "stageclosedialog.paloc", "items": [{"key": "k1", "en": "Hello"}]}),
+        encoding="utf-8",
+    )
+    out_path.write_text(
+        json.dumps({"batch_id": "b", "table_name": "stageclosedialog.paloc", "translations": {"k1": None}}),
+        encoding="utf-8",
+    )
+    val = validate_batch_output(in_path, out_path, glossary)
+    assert not val.ok
+    assert any(e.rule == "invalid_value_type" for e in val.errors)
 
 
 @pytest.mark.skipif(not (LIVE_GAME_DIR / "0020" / "0.pamt").is_file(), reason="Live game not present")

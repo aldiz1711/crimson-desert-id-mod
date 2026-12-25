@@ -246,6 +246,8 @@ def parse_pamt(pamt_path: Path, paz_dir: Path | None = None, *, full_paths: bool
         if i < paz_count - 1:
             off += 4
 
+    if off + 4 > len(data):
+        raise CodecError("PAMT truncated before folder_size")
     folder_size = struct.unpack_from("<I", data, off)[0]
     off += 4
     folder_end = off + folder_size
@@ -259,6 +261,8 @@ def parse_pamt(pamt_path: Path, paz_dir: Path | None = None, *, full_paths: bool
             root_prefix = name
     off = folder_end
 
+    if off + 4 > len(data):
+        raise CodecError("PAMT truncated before node_size")
     node_size = struct.unpack_from("<I", data, off)[0]
     off += 4
     node_end = off + node_size
@@ -269,6 +273,8 @@ def parse_pamt(pamt_path: Path, paz_dir: Path | None = None, *, full_paths: bool
     nodes = _read_name_tree(data, off, node_end, compact)
     off = node_end
 
+    if off + 4 > len(data):
+        raise CodecError("PAMT truncated before folder_count")
     folder_count = struct.unpack_from("<I", data, off)[0]
     off += 4
     folder_records_start = off
@@ -402,7 +408,10 @@ def parse_paloc_container(data: bytes) -> PalocContainer:
     body = data[CONTAINER_HEADER_SIZE:]
     if len(body) != body_size:
         raise CodecError(f"PALOC body_size mismatch: header={body_size}, actual={len(body)}")
-    payload = lz4.block.decompress(body, uncompressed_size=payload_size)
+    try:
+        payload = lz4.block.decompress(body, uncompressed_size=payload_size)
+    except Exception as exc:
+        raise CodecError(f"PALOC LZ4 decompression failed: {exc}") from exc
     if len(payload) != payload_size:
         raise CodecError(f"PALOC LZ4 payload mismatch: expected={payload_size}, actual={len(payload)}")
     entries = parse_paloc_stream(payload)

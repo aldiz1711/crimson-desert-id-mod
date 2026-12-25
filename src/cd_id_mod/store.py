@@ -164,8 +164,13 @@ class TranslationStore:
         self.set_meta("pe_timestamp", f"0x{build.pe_timestamp:08X}")
         self.set_meta("paver_hex", build.paver_hex)
 
-        wanted = set(tables) if tables else None
+        wanted = set(tables) if tables is not None else None
         pamt_entries = parse_pamt(game_dir / "0020" / "0.pamt", full_paths=True)
+        available = {e.basename for e in pamt_entries}
+        if wanted is not None:
+            unknown = sorted(wanted - available)
+            if unknown:
+                raise ValueError(f"Unknown table(s) not present in 0020/0.pamt: {', '.join(unknown)}")
         tot_t = tot_ins = tot_unc = tot_chg = tot_del = 0
         for pe in sorted(pamt_entries, key=lambda e: e.basename):
             if wanted is not None and pe.basename not in wanted:
@@ -290,7 +295,7 @@ class TranslationStore:
             "FROM entries WHERE target_id IS NOT NULL AND status != 'untranslated' "
             "ORDER BY table_name, tag, key"
         )
-        wanted = set(tables) if tables else None
+        wanted = set(tables) if tables is not None else None
         count = 0
         tmp = out_path.with_name(out_path.name + ".tmp")
         with gzip.GzipFile(tmp, "wb", mtime=0) as gz, io.TextIOWrapper(gz, encoding="utf-8") as fh:

@@ -92,18 +92,36 @@ def test_live_game_all_45_tables_and_runtime_stage(tmp_path: Path) -> None:
     mod_bytes = serialize_paloc_container(c)
     assert parse_paloc_container(mod_bytes).entries[0].value == "Tidak... kembali ke sini..."
 
+    # Preserve unrelated sibling files inside out_dir (no destructive rmtree on out_dir)
     stage_dir = tmp_path / "stage"
+    stage_dir.mkdir()
+    sibling = stage_dir / "keep_me.txt"
+    sibling.write_text("precious", encoding="utf-8")
+
+    # Reject path traversal in target game_path
+    with pytest.raises(ValueError, match="unsafe path segment"):
+        stage_runtime_bundle(LIVE_GAME_DIR, {"gamedata/stringtable/../../evil.paloc": mod_bytes}, stage_dir)
+
     staged = stage_runtime_bundle(LIVE_GAME_DIR, {stage_entry.path: mod_bytes}, stage_dir)
+    assert sibling.read_text(encoding="utf-8") == "precious"
     assert len(staged) == 1
     assert staged[0].sha256 == hashlib.sha256(mod_bytes).hexdigest()
     manifest_text = (stage_dir / "manifest.tsv").read_text(encoding="utf-8")
     assert "cdumm-runtime-manifest\tv=1\texe_size=326183832" in manifest_text
     assert stage_entry.path in manifest_text
 
-    # Mock install & uninstall without touching real game_dir
+    # Mock install & uninstall with matching real PE header + paver (zero touches to live game_dir)
     mock_game = tmp_path / "mock_game"
     (mock_game / "bin64").mkdir(parents=True)
-    (mock_game / "bin64" / "CrimsonDesert.exe").write_bytes(b"MZ")
+    (mock_game / "meta").mkdir(parents=True)
+    # Sparse copy with exact PE header (first 4096 bytes) and exact file size
+    live_exe = LIVE_GAME_DIR / "bin64" / "CrimsonDesert.exe"
+    mock_exe = mock_game / "bin64" / "CrimsonDesert.exe"
+    with open(live_exe, "rb") as src_f, open(mock_exe, "wb") as dst_f:
+        dst_f.write(src_f.read(4096))
+        dst_f.truncate(live_exe.stat().st_size)
+    (mock_game / "meta" / "0.paver").write_bytes((LIVE_GAME_DIR / "meta" / "0.paver").read_bytes())
+
     mock_vendor = tmp_path / "vendor"
     mock_vendor.mkdir()
     (mock_vendor / "winmm.dll").write_bytes(b"WINMM")
@@ -115,8 +133,21 @@ def test_live_game_all_45_tables_and_runtime_stage(tmp_path: Path) -> None:
     assert (mock_game / "bin64" / "cdumm" / "manifest.tsv").is_file()
     assert (mock_game / "bin64" / "cdumm" / "files" / stage_entry.path).read_bytes() == mod_bytes
 
+    # Tampered staged file must be refused by install_runtime_bundle
+    (stage_dir / "files" / stage_entry.path).write_bytes(mod_bytes + b"X")
+    with pytest.raises(ValueError, match="Size mismatch"):
+        install_runtime_bundle(mock_game, stage_dir, mock_vendor)
+
     un = uninstall_runtime_bundle(mock_game, remove_loader=True)
     assert un["manifest.tsv"] == "removed"
     assert not (mock_game / "bin64" / "cdumm" / "manifest.tsv").exists()
     assert not (mock_game / "bin64" / "cdumm" / "files").exists()
     assert not (mock_game / "bin64" / "CdummRuntime.asi").exists()
+
+
+def test_parse_pamt_truncated_raises_codec_error(tmp_path: Path) -> None:
+    bad = tmp_path / "0.pamt"
+    # 32 bytes declaring paz_count=10 so offset skips past buffer before folder_size
+    bad.write_bytes(b"\x00\x00\x00\x00" + (10).to_bytes(4, "little") + b"\x00" * 24)
+    with pytest.raises(CodecError, match="truncated"):
+        parse_pamt(bad)

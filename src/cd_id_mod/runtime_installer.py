@@ -64,6 +64,16 @@ def detect_supported_build(build: GameBuildId) -> str | None:
     return None
 
 
+def _validate_rel_game_path(game_path: str) -> str:
+    norm = game_path.replace("\\", "/").lstrip("/").lower()
+    if not norm.startswith("gamedata/stringtable/") or not norm.endswith(".paloc"):
+        raise ValueError(f"Refusing unexpected runtime target path: {game_path}")
+    segs = norm.split("/")
+    if any(seg in ("", ".", "..") for seg in segs):
+        raise ValueError(f"Refusing unsafe path segment in runtime target: {game_path}")
+    return norm
+
+
 def stage_runtime_bundle(
     game_dir: Path,
     tables: dict[str, bytes],
@@ -79,10 +89,16 @@ def stage_runtime_bundle(
             f"pe_timestamp=0x{build.pe_timestamp:08X} paver={build.paver_hex}"
         )
 
+    if out_dir.is_symlink():
+        raise ValueError(f"Refusing symlink staging directory: {out_dir}")
+    out_dir.mkdir(parents=True, exist_ok=True)
     files_root = out_dir / "files"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    if files_root.is_symlink():
+        raise ValueError(f"Refusing symlink files directory: {files_root}")
+    if files_root.exists():
+        shutil.rmtree(files_root)
     files_root.mkdir(parents=True, exist_ok=True)
+    files_root_resolved = files_root.resolve()
 
     manifest_lines = [format_manifest_header(build)]
     checksum_lines: list[str] = []
@@ -90,11 +106,11 @@ def stage_runtime_bundle(
 
     for game_path in sorted(tables):
         body = tables[game_path]
-        norm = game_path.replace("\\", "/").lstrip("/").lower()
-        if not norm.startswith("gamedata/stringtable/") or not norm.endswith(".paloc"):
-            raise ValueError(f"Refusing unexpected runtime target path: {game_path}")
+        norm = _validate_rel_game_path(game_path)
         sha = _sha256_bytes(body)
         dst = files_root / norm
+        if not dst.resolve().is_relative_to(files_root_resolved):
+            raise ValueError(f"Target path escapes staging root: {game_path}")
         _write_atomic(dst, body)
         manifest_lines.append(f"{norm}\t{norm}\t{len(body)}\t{sha}")
         checksum_lines.append(f"{sha}  files/{norm}")
@@ -107,6 +123,49 @@ def stage_runtime_bundle(
     return staged
 
 
+def _verify_staged_manifest(game_dir: Path, stage_dir: Path) -> list[tuple[str, bytes]]:
+    manifest_src = stage_dir / "manifest.tsv"
+    files_src = stage_dir / "files"
+    if not manifest_src.is_file() or not files_src.is_dir():
+        raise ValueError(f"Incomplete staged bundle at {stage_dir}")
+    if manifest_src.is_symlink() or files_src.is_symlink():
+        raise ValueError(f"Refusing symlink in staged bundle: {stage_dir}")
+
+    expected_header = format_manifest_header(read_game_build_id(game_dir))
+    lines = [ln for ln in manifest_src.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        raise ValueError(f"Manifest at {manifest_src} has no table entries")
+    if lines[0] != expected_header:
+        raise ValueError(
+            f"Staged manifest build header does not match installed game.\n"
+            f"  manifest: {lines[0]}\n  game:     {expected_header}"
+        )
+
+    files_root_resolved = files_src.resolve()
+    verified: list[tuple[str, bytes]] = []
+    for line in lines[1:]:
+        parts = line.split("\t")
+        if len(parts) != 4:
+            raise ValueError(f"Malformed manifest line: {line}")
+        game_path, rel_path, size_str, expected_sha = parts
+        norm = _validate_rel_game_path(game_path)
+        if rel_path != norm:
+            raise ValueError(f"Manifest path mismatch: {game_path} != {rel_path}")
+        src_file = files_src / norm
+        if src_file.is_symlink() or not src_file.is_file():
+            raise ValueError(f"Missing or symlinked staged file: {src_file}")
+        if not src_file.resolve().is_relative_to(files_root_resolved):
+            raise ValueError(f"Staged file escapes files root: {src_file}")
+        body = src_file.read_bytes()
+        if len(body) != int(size_str):
+            raise ValueError(f"Size mismatch for {norm}: manifest={size_str}, actual={len(body)}")
+        actual_sha = _sha256_bytes(body)
+        if actual_sha != expected_sha:
+            raise ValueError(f"SHA-256 mismatch for {norm}: manifest={expected_sha}, actual={actual_sha}")
+        verified.append((norm, body))
+    return verified
+
+
 def install_runtime_bundle(
     game_dir: Path,
     stage_dir: Path,
@@ -117,10 +176,8 @@ def install_runtime_bundle(
     if not (bin64 / "CrimsonDesert.exe").is_file():
         raise ValueError(f"Game executable missing under {bin64}")
 
+    verified_files = _verify_staged_manifest(game_dir, stage_dir)
     manifest_src = stage_dir / "manifest.tsv"
-    files_src = stage_dir / "files"
-    if not manifest_src.is_file() or not files_src.is_dir():
-        raise ValueError(f"Incomplete staged bundle at {stage_dir}")
 
     winmm_src = vendor_runtime_dir / "winmm.dll"
     plugin_src = vendor_runtime_dir / "CdummRuntime.asi"
@@ -140,12 +197,14 @@ def install_runtime_bundle(
     runtime_dir = bin64 / "cdumm"
     files_dst = runtime_dir / "files"
     files_dst.mkdir(parents=True, exist_ok=True)
+    files_dst_resolved = files_dst.resolve()
 
     keep_paths: set[Path] = set()
-    for src_file in sorted(files_src.rglob("*.paloc")):
-        rel = src_file.relative_to(files_src)
-        dst_file = files_dst / rel
-        _write_atomic(dst_file, src_file.read_bytes())
+    for norm, body in verified_files:
+        dst_file = files_dst / norm
+        if not dst_file.resolve().is_relative_to(files_dst_resolved):
+            raise ValueError(f"Install target escapes runtime files dir: {norm}")
+        _write_atomic(dst_file, body)
         keep_paths.add(dst_file.resolve())
 
     for old_file in list(files_dst.rglob("*")):

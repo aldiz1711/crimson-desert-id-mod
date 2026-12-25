@@ -118,11 +118,12 @@ def build_runtime_mod(
 
     staged = stage_runtime_bundle(game_dir, tables_payload, out_dir)
 
+    total_game_tables = len(pamt_by_name)
     report_lines = [
         "# Crimson Desert Bahasa Indonesia Story Mod Build Report",
         "",
         f"- Game build: `{build_name}` (`exe_size={build.exe_size}`, `pe_timestamp=0x{build.pe_timestamp:08X}`)",
-        f"- Scope tables modified: **{len(tables)}** of 45 (remaining {45 - len(tables)} UI/item/gameplay tables untouched English)",
+        f"- Scope tables modified: **{len(tables)}** of {total_game_tables} (remaining {total_game_tables - len(tables)} UI/item/gameplay tables untouched English)",
         f"- Translated rows: **{translated_total:,} / {scope_total:,}**",
         f"- Lint errors: **0** | Lint warnings: **{warn_total}**",
         "",
@@ -154,7 +155,8 @@ def build_runtime_mod(
     os.replace(tmp, report_path)
 
     meta_path = out_dir / "build_meta.json"
-    meta_path.write_text(
+    meta_tmp = meta_path.with_name(meta_path.name + ".tmp")
+    meta_tmp.write_text(
         json.dumps(
             {
                 "build_name": build_name,
@@ -167,6 +169,7 @@ def build_runtime_mod(
         + "\n",
         encoding="utf-8",
     )
+    os.replace(meta_tmp, meta_path)
 
     return BuildResult(
         build_name=build_name,

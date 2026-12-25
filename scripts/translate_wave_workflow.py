@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
-REPO = Path("/home/watevr/Work/crimson-desert-id-mod")
+REPO = Path(args.get("repo_dir", Path.cwd()))
 BATCH_DIR = REPO / "work" / "batches"
 STYLE_GUIDE = (REPO / "config" / "style_guide.md").read_text(encoding="utf-8")
 GLOSSARY = (REPO / "config" / "glossary.toml").read_text(encoding="utf-8")

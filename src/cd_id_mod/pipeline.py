@@ -64,6 +64,10 @@ def export_pending_batches(
     exported: list[ExportedBatch] = []
 
     for table_name in tables:
+        prefix = table_name.removesuffix(".paloc")
+        for stale in list(out_dir.glob(f"{prefix}_*.in.json")) + list(out_dir.glob(f"{prefix}_*.out.json")):
+            stale.unlink(missing_ok=True)
+
         pending_rows = store.fetch_rows(table_name, statuses=("untranslated",))
         if not pending_rows:
             continue
@@ -136,8 +140,27 @@ def validate_batch_output(
     missing = sorted(exp_keys - got_keys)
     extra = sorted(got_keys - exp_keys)
 
-    records = [(k, expected[k], str(translations[k]) if k in translations else None) for k in expected]
-    findings = lint_batch_records(table_name, records, glossary)
+    type_errors: list[LintFinding] = []
+    records: list[tuple[str, str, str | None]] = []
+    for k, src_en in expected.items():
+        if k not in translations:
+            records.append((k, src_en, None))
+            continue
+        raw_val = translations[k]
+        if not isinstance(raw_val, str):
+            type_errors.append(
+                LintFinding(
+                    table_name,
+                    k,
+                    "invalid_value_type",
+                    "error",
+                    f"expected string, got {type(raw_val).__name__}",
+                )
+            )
+            continue
+        records.append((k, src_en, raw_val))
+
+    findings = type_errors + lint_batch_records(table_name, records, glossary)
     errors = [f for f in findings if f.severity == "error"]
     warnings = [f for f in findings if f.severity == "warn"]
 
@@ -166,7 +189,7 @@ def import_batch_file(
         return val, None, 0
 
     out = json.loads(out_path.read_text(encoding="utf-8"))
-    items = [(str(k), str(v)) for k, v in out["translations"].items()]
+    items = [(str(k), v) for k, v in out["translations"].items()]
     report = store.import_translations(val.table_name, items, status=status, translator=translator)
     dups = store.propagate_exact_duplicates(val.table_name, translator=f"{translator}:dedup") if propagate_dups else 0
     return val, report, dups
@@ -180,6 +203,17 @@ def audit_store(
     findings: list[LintFinding] = []
     for table_name in tables:
         rows = store.fetch_rows(table_name)
+        if not rows:
+            findings.append(
+                LintFinding(
+                    table_name,
+                    "*",
+                    "empty_table",
+                    "error",
+                    "no rows found in SQLite store (run sync first)",
+                )
+            )
+            continue
         records = [
             (str(r["key"]), str(r["source_en"]), None if r["target_id"] is None else str(r["target_id"]))
             for r in rows

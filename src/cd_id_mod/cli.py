@@ -165,13 +165,17 @@ def cmd_import_batch(args: argparse.Namespace) -> int:
             status=args.status,
             translator=args.translator,
         )
-    if not val.ok or rep is None:
+    if not val.ok or rep is None or rep.rejected:
+        rej_count = len(rep.rejected) if rep is not None else 0
         print(
             f"REJECTED {val.batch_id}: missing={len(val.missing_keys)} "
-            f"extra={len(val.extra_keys)} errors={len(val.errors)}"
+            f"extra={len(val.extra_keys)} errors={len(val.errors)} store_rejected={rej_count}"
         )
         for e in val.errors[:10]:
             print(f"  ERROR [{e.rule}] {e.key}: {e.detail}")
+        if rep is not None:
+            for k, why in rep.rejected[:10]:
+                print(f"  STORE_REJECTED {k}: {why}")
         return 1
     print(
         f"IMPORTED {val.batch_id}: applied={rep.applied}, skipped_locked={rep.skipped_locked}, "
@@ -191,23 +195,29 @@ def cmd_import_dir(args: argparse.Namespace) -> int:
             in_path = out_path.with_name(out_path.name.replace(".out.json", ".in.json"))
             if not in_path.is_file():
                 continue
-            val, rep, dups = import_batch_file(
-                store,
-                in_path,
-                out_path,
-                glossary,
-                status=args.status,
-                translator=args.translator,
-            )
-            if val.ok and rep is not None:
+            try:
+                val, rep, dups = import_batch_file(
+                    store,
+                    in_path,
+                    out_path,
+                    glossary,
+                    status=args.status,
+                    translator=args.translator,
+                )
+            except (json.JSONDecodeError, ValueError, KeyError) as exc:
+                failed_files += 1
+                print(f"  MALFORMED {out_path.name}: {exc}")
+                continue
+            if val.ok and rep is not None and not rep.rejected:
                 ok_files += 1
                 total_applied += rep.applied
                 total_dups += dups
             else:
                 failed_files += 1
+                rej_count = len(rep.rejected) if rep is not None else 0
                 print(
                     f"  REJECTED {val.batch_id}: missing={len(val.missing_keys)} "
-                    f"extra={len(val.extra_keys)} errors={len(val.errors)}"
+                    f"extra={len(val.extra_keys)} errors={len(val.errors)} store_rejected={rej_count}"
                 )
     print(
         f"Imported {ok_files} batch(es) ({failed_files} rejected): "

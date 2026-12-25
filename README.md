@@ -46,4 +46,4 @@ Unchanged `(table, tag, key, source_sha256)` entries are preserved automatically
 
 ## Expanding to Tier 2 (optional)
 
-`config/scope_tier2.json` defines optional story extensions (`quest.paloc`, `aidialog.paloc`, `globalgameevent.paloc`, `sublevel.paloc`). Run `sync`, `export-batches`, and `scripts/translate_wave_workflow.py` with `--scope config/scope_tier2.json` to add them.
+`config/scope_tier2.json` defines optional story extensions (`quest.paloc`, `aidialog.paloc`, `globalgameevent.paloc`, `sublevel.paloc`). Run `uv run cd-id-mod sync --scope config/scope_tier2.json`, export scene batches with `uv run cd-id-mod export-batches --scope config/scope_tier2.json`, translate them using `scripts/translate_wave_workflow.py` (via `run_workflow` with `table_prefix`), and import with `uv run cd-id-mod import-dir`.
