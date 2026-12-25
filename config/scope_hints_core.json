@@ -1,0 +1,13 @@
+{
+  "name": "hints-core",
+  "description": "Core game tutorials, control hints, gameplay feedback, action notifications, combo descriptions, and Sealed Artifact riddles (keeping menus, HUD buttons, and item names in English).",
+  "tables": {
+    "gameadvice.paloc": "hints_gameadvice",
+    "failmessage.paloc": "hints_gameadvice",
+    "sublevel.paloc": "all",
+    "symboltext.paloc": "all",
+    "ui.paloc": "hints_ui",
+    "patterndescription.paloc": "hints_pattern",
+    "lookat.paloc": "hints_lookat"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "tier1-core-story",
+  "description": "Core dialogue, cutscenes, quest conversations, story notes/letters, boss closing lines, and talk tree branches. All UI, items, skills, and gameplay tables remain untouched English.",
+  "tables": [
+    "stageclosedialog.paloc",
+    "talktree.paloc",
+    "narrationdialog.paloc",
+    "sequencer.paloc",
+    "questdialog.paloc"
+  ]
+}

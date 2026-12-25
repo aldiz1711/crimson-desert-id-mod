@@ -1,0 +1,64 @@
+# Crimson Desert Bahasa Indonesia Story Glossary
+
+[proper_nouns]
+# Keep these world, character, and faction names in English verbatim
+keep = [
+  "Pywel",
+  "Pailune",
+  "Greymanes",
+  "Greymane",
+  "Black Bears",
+  "Black Bear",
+  "Crimson Desert",
+  "Abyss",
+  "Kliff",
+  "Oongka",
+  "Yann",
+  "Naira",
+  "Alustin",
+  "Alustain",
+  "Calphade",
+  "Hernand",
+  "Demeniss",
+  "Delesyia",
+  "Solumen",
+  "Myurdin",
+  "Scholastone",
+  "Caliburn",
+  "Garkhan",
+  "White Horn",
+  "Darksworn",
+  "Kweiden",
+  "Akapen",
+  "Urdavah",
+]
+
+[terms]
+# Preferred dark-fantasy Indonesian equivalents for recurring story nouns
+"House" = "Wangsa"
+"Armor" = "zirah"
+"Plate Armor" = "zirah pelat"
+"Leather Armor" = "zirah kulit"
+"Cloth Armor" = "zirah kain"
+"Cauldron" = "kuali"
+"Smithy" = "bengkel pandai besi"
+"Quest" = "misi"
+"Mercenary" = "tentara bayaran"
+"Knight" = "ksatria"
+"Duke" = "Adipati"
+"King" = "Raja"
+"Queen" = "Ratu"
+"Dragon" = "naga"
+"Dwarf" = "kurcaci"
+"Goblin" = "goblin"
+"Orc" = "orc"
+"Guild" = "serikat"
+
+[forbidden]
+# Processing artifacts or notorious MTL corruptions that must never appear
+substrings = [
+  "ZXQ",
+  "[TODO]",
+  "[TRANSLATE]",
+  "###",
+]

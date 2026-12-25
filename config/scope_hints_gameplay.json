@@ -1,0 +1,9 @@
+{
+  "name": "hints-gameplay-missions",
+  "description": "In-world mission hints, skill and crafting mechanics, and quest descriptions/objectives (keeping menus, item names, and skill names in English).",
+  "tables": {
+    "localstringinfo.paloc": "hints_localstring",
+    "knowledge.paloc": "hints_knowledge_mechanics",
+    "quest.paloc": "hints_quest"
+  }
+}
