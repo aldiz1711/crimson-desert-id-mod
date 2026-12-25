@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from cd_id_mod import __version__
 from cd_id_mod.builder import build_runtime_mod, rebuild_for_game_update
 from cd_id_mod.codec import (
     parse_pamt,
@@ -15,6 +16,7 @@ from cd_id_mod.codec import (
     serialize_paloc_container,
 )
 from cd_id_mod.linter import load_glossary
+from cd_id_mod.packager import build_release_packages
 from cd_id_mod.pipeline import (
     audit_store,
     export_pending_batches,
@@ -373,6 +375,26 @@ def cmd_uninstall_runtime(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_package(args: argparse.Namespace) -> int:
+    tier1_dir = Path(args.tier1_stage) if args.tier1_stage else None
+    res = build_release_packages(
+        version=args.version,
+        full_stage_dir=Path(args.full_stage),
+        tier1_stage_dir=tier1_dir,
+        out_dir=Path(args.out_dir),
+        license_path=Path(args.license_file),
+        game_build=args.game_build,
+        steam_build_id=args.steam_build_id,
+    )
+    for item in res.archives:
+        print(
+            f"PACKAGED [{item.variant}] {item.zip_path.name} "
+            f"({item.size_bytes:,} bytes, {item.table_count} tables, sha256={item.sha256[:12]}...)"
+        )
+    print(f"Checksums: {res.checksums_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cd-id-mod")
     sub = p.add_subparsers(dest="command", required=True)
@@ -497,6 +519,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_uninst.add_argument("--game-dir", default=str(DEFAULT_GAME_DIR))
     p_uninst.add_argument("--remove-loader", action="store_true")
     p_uninst.set_defaults(func=cmd_uninstall_runtime)
+
+    p_pkg = sub.add_parser("package", help="Build deterministic release ZIPs for NexusMods and GitHub Releases")
+    p_pkg.add_argument("--version", default=__version__)
+    p_pkg.add_argument("--full-stage", required=True)
+    p_pkg.add_argument("--tier1-stage", default="")
+    p_pkg.add_argument("--out-dir", default=f"dist/releases/v{__version__}")
+    p_pkg.add_argument("--license-file", default=str(REPO_ROOT / "LICENSE"))
+    p_pkg.add_argument("--game-build", default="2.07.03")
+    p_pkg.add_argument("--steam-build-id", default="27471360")
+    p_pkg.set_defaults(func=cmd_package)
 
     return p
 
