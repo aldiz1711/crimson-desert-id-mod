@@ -1,0 +1,39 @@
+name: Translation typo or improvement
+description: Report a typo, mistranslation, awkward phrasing, or broken tag in Bahasa Indonesia text.
+title: "[Translation]: "
+labels: ["translation"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did the text appear?
+      options:
+        - Cutscene or story dialogue
+        - Quest tracker or mission objective
+        - Tutorial popup or control hint
+        - Skill guide or crafting method
+        - Pywel codex or lore entry
+        - Letter, book, or notice board
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: current_id
+    attributes:
+      label: Current Indonesian text (or attach a screenshot)
+      description: Paste the exact text you saw in game, or drag and drop a screenshot here.
+      placeholder: "Example: Bicara dengan rekan-rekanmu..."
+    validations:
+      required: true
+  - type: textarea
+    id: suggested_id
+    attributes:
+      label: Suggested Indonesian revision
+      description: How should the line read instead?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context or original English text (optional)
+      description: Quest name, speaker, or English text if known.
