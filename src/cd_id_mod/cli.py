@@ -377,11 +377,12 @@ def cmd_uninstall_runtime(args: argparse.Namespace) -> int:
 
 def cmd_package(args: argparse.Namespace) -> int:
     tier1_dir = Path(args.tier1_stage) if args.tier1_stage else None
+    out_dir = Path(args.out_dir) if args.out_dir else Path(f"dist/releases/v{args.version}")
     res = build_release_packages(
         version=args.version,
         full_stage_dir=Path(args.full_stage),
         tier1_stage_dir=tier1_dir,
-        out_dir=Path(args.out_dir),
+        out_dir=out_dir,
         license_path=Path(args.license_file),
         game_build=args.game_build,
         steam_build_id=args.steam_build_id,
@@ -524,7 +525,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pkg.add_argument("--version", default=__version__)
     p_pkg.add_argument("--full-stage", required=True)
     p_pkg.add_argument("--tier1-stage", default="")
-    p_pkg.add_argument("--out-dir", default=f"dist/releases/v{__version__}")
+    p_pkg.add_argument("--out-dir", default="")
     p_pkg.add_argument("--license-file", default=str(REPO_ROOT / "LICENSE"))
     p_pkg.add_argument("--game-build", default="2.07.03")
     p_pkg.add_argument("--steam-build-id", default="27471360")
