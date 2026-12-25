@@ -3,7 +3,7 @@
 ## Scope and guarantees
 
 - **No executable payloads in release archives:** `cd-id-mod package` blocks `.dll`, `.asi`, `.exe`, `.so`, `.dylib`, `.bat`, `.cmd`, `.ps1`, and `.sh` files from entering release ZIPs.
-- **No vanilla archive tampering:** Runtime deployment writes only under `bin64/cdumm/` and leaves all game `.paz`, `.pamt`, and `meta/` files untouched.
+- **No vanilla archive tampering:** Runtime deployment stages `.paloc` tables and `manifest.tsv` under `bin64/cdumm/` (and `cd-id-mod install-runtime` places `winmm.dll` and `CdummRuntime.asi` in `bin64/`), leaving all vanilla `.paz`, `.pamt`, and `meta/` files untouched.
 - **No telemetry or network calls:** The localization data files (`.paloc`) are static UTF-8 string tables with zero executable code.
 - **No copyrighted game assets in Git:** Portable translation snapshots in `translations/` store only SHA-256 hashes of source strings alongside original Bahasa Indonesia text.
 

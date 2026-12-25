@@ -14,3 +14,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Runtime staging, install, and rollback workflow (`src/cd_id_mod/runtime_installer.py`) targeting `CdummRuntime.asi` without modifying vanilla `.paz`, `.pamt`, or `meta/` files.
 - Deterministic release packager (`cd-id-mod package`) producing CDUMM VFS and manual runtime ZIP archives with SHA-256 manifests and zero bundled `.dll` or `.asi` binaries.
 - Offline snapshot integrity tests (`tests/test_snapshots.py`), GitHub Actions CI (Python 3.11 and 3.13), bilingual documentation (`README.md`, `README.id.md`, `docs/`), and GitHub issue forms.
+
+[1.0.0]: https://github.com/aldiz1711/crimson-desert-id-mod/releases/tag/v1.0.0

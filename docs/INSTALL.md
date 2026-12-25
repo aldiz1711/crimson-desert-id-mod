@@ -42,13 +42,20 @@ Crimson Desert runs under Steam Proton on Linux and Steam Deck. Two installation
 
 ### Option C: Build and install from source on Linux
 
-```bash
-uv sync
-uv run cd-id-mod sync --scope config/scope_full_story_hints.json
-uv run cd-id-mod load-snapshot --in-file translations/full_story_hints_id.jsonl.gz
-uv run cd-id-mod build --scope config/scope_full_story_hints.json --out-dir dist/build-27471360-full-story-hints
-uv run cd-id-mod install-runtime --stage-dir dist/build-27471360-full-story-hints
-```
+1. Copy `CdummRuntime.asi` and `winmm.dll` from [CDUMM](https://github.com/faisalkindi/CrimsonDesert-UltimateModsManager) into `vendor/runtime/` (excluded from Git; alternatively pass `--vendor-dir <dir>` to `install-runtime`).
+2. Build and install the runtime bundle:
+   ```bash
+   uv sync
+   uv run cd-id-mod sync --scope config/scope_full_story_hints.json
+   uv run cd-id-mod load-snapshot --in-file translations/full_story_hints_id.jsonl.gz
+   uv run cd-id-mod build --scope config/scope_full_story_hints.json --out-dir dist/build-27471360-full-story-hints
+   uv run cd-id-mod install-runtime --stage-dir dist/build-27471360-full-story-hints
+   ```
+3. In Steam, open **Crimson Desert > Properties > General > Launch Options** and set:
+   ```text
+   WINEDLLOVERRIDES="winmm=n,b" %command%
+   ```
+4. Launch the game.
 
 ## Verify the mod is active
 

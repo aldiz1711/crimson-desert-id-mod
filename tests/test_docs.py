@@ -19,9 +19,11 @@ DOC_FILES = [
     REPO_ROOT / "docs" / "INSTALL.md",
     REPO_ROOT / "docs" / "ARCHITECTURE.md",
     REPO_ROOT / "docs" / "TRANSLATION_GUIDE.md",
+    REPO_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md",
 ]
-_MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+_MD_LINK_RE = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\]\([^)]*\))*\]\(([^)]+)\)")
 _CLI_CMD_RE = re.compile(r"cd-id-mod\s+([a-z][a-z0-9-]*)")
+_ISSUE_TEMPLATE_REF_RE = re.compile(r"issues/new\?template=([A-Za-z0-9._-]+\.ya?ml)")
 
 
 def _registered_cli_subcommands() -> set[str]:
@@ -32,7 +34,7 @@ def _registered_cli_subcommands() -> set[str]:
     raise AssertionError("CLI parser has no subcommands")
 
 
-def test_all_doc_relative_links_and_images_resolve() -> None:
+def test_all_doc_relative_links_and_issue_templates_resolve() -> None:
     missing: list[str] = []
     for doc_path in DOC_FILES:
         assert doc_path.is_file(), f"Expected documentation file missing: {doc_path}"
@@ -46,7 +48,10 @@ def test_all_doc_relative_links_and_images_resolve() -> None:
             resolved = (doc_path.parent / rel).resolve()
             if not resolved.exists():
                 missing.append(f"{doc_path.relative_to(REPO_ROOT)} -> {target}")
-    assert not missing, f"Broken relative doc links: {missing}"
+        for tpl in _ISSUE_TEMPLATE_REF_RE.findall(text):
+            if not (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / tpl).is_file():
+                missing.append(f"{doc_path.relative_to(REPO_ROOT)} -> issue template {tpl}")
+    assert not missing, f"Broken relative doc links or templates: {missing}"
 
 
 def test_all_documented_cli_subcommands_exist() -> None:
@@ -68,8 +73,13 @@ def test_readme_row_counts_match_snapshots() -> None:
 
     readme_en = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     readme_id = (REPO_ROOT / "README.id.md").read_text(encoding="utf-8")
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    arch = (REPO_ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
 
     assert f"{full_count:,}" in readme_en
     assert f"{tier1_count:,}" in readme_en
+    assert f"{full_count:,}" in changelog
+    assert f"{tier1_count:,}" in changelog
+    assert f"{full_count:,}" in arch
     assert f"{full_count:,}".replace(",", ".") in readme_id
     assert f"{tier1_count:,}".replace(",", ".") in readme_id

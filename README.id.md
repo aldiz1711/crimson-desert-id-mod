@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/aldiz1711/crimson-desert-id-mod/actions/workflows/ci.yml/badge.svg)](https://github.com/aldiz1711/crimson-desert-id-mod/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Game Build](https://img.shields.io/badge/Crimson%20Desert-2.07.03%20(build%2027471360)-8B1E1E.svg)](docs/ARCHITECTURE.md)
+[![Game Build](https://img.shields.io/badge/Crimson%20Desert-2.07.03%20%28build%2027471360%29-8B1E1E.svg)](docs/ARCHITECTURE.md)
 [![Translated Rows](https://img.shields.io/badge/Terjemahan-73.536%20baris-16A34A.svg)](#cakupan-terjemahan)
 
 Mod terjemahan Bahasa Indonesia dan toolchain build open-source untuk **Crimson Desert** (versi game `2.07.03`, Steam build `27471360`).
@@ -44,7 +44,7 @@ Setiap rilis menghasilkan tiga arsip ZIP deterministik tanpa membundel file `.dl
 
 ## Cakupan terjemahan
 
-Seluruh angka di bawah diverifikasi dari `dist/build-27471360-full-story-hints/BUILD-REPORT.md` dan diuji otomatis oleh `tests/test_snapshots.py`.
+Total baris terjemahan (`73.536` cakupan penuh, `40.576` Tier 1) diverifikasi offline oleh `tests/test_snapshots.py`. Angka `skipped_ui` berasal dari build terhadap Crimson Desert `2.07.03` (`BUILD-REPORT.md`).
 
 | Kelompok | Tabel | Baris diterjemahkan | Tetap Inggris (`skipped_ui`) |
 | :--- | :--- | ---: | ---: |
@@ -69,7 +69,14 @@ uv run pytest -v
 uv run cd-id-mod sync --scope config/scope_full_story_hints.json
 uv run cd-id-mod load-snapshot --in-file translations/full_story_hints_id.jsonl.gz
 uv run cd-id-mod build --scope config/scope_full_story_hints.json --out-dir dist/build-27471360-full-story-hints
+uv run cd-id-mod build --scope config/scope_tier1.json --out-dir dist/build-27471360-tier1
 uv run cd-id-mod package --version 1.0.0 --full-stage dist/build-27471360-full-story-hints --tier1-stage dist/build-27471360-tier1
+```
+
+Untuk memperbarui setelah patch Steam baru tanpa kehilangan terjemahan lama:
+
+```bash
+uv run cd-id-mod rebuild --scope config/scope_full_story_hints.json --out-dir dist/build-27471360-full-story-hints
 ```
 
 ## Dokumentasi

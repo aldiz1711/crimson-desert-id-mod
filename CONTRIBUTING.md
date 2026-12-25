@@ -25,4 +25,4 @@ Tests that inspect a live Crimson Desert installation skip automatically when th
 - Keep each PR focused on one change.
 - Run `uv run ruff check src/ tests/ scripts/` and `uv run pytest -v` before opening a PR.
 - Never commit vanilla game archives (`.paz`, `.pamt`, `.paloc`), third-party loaders (`winmm.dll`, `CdummRuntime.asi`), or vanilla English source text (`source_en`) to Git.
-- Follow the Pull Request checklist in `.github/PULL_REQUEST_TEMPLATE.md`.
+- Follow the [Code of Conduct](CODE_OF_CONDUCT.md) and the Pull Request checklist in `.github/PULL_REQUEST_TEMPLATE.md`.

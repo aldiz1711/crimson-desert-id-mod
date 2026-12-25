@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/aldiz1711/crimson-desert-id-mod/actions/workflows/ci.yml/badge.svg)](https://github.com/aldiz1711/crimson-desert-id-mod/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Game Build](https://img.shields.io/badge/Crimson%20Desert-2.07.03%20(build%2027471360)-8B1E1E.svg)](docs/ARCHITECTURE.md)
+[![Game Build](https://img.shields.io/badge/Crimson%20Desert-2.07.03%20%28build%2027471360%29-8B1E1E.svg)](docs/ARCHITECTURE.md)
 [![Translated Rows](https://img.shields.io/badge/Translated-73%2C536%20rows-16A34A.svg)](#translation-scope)
 
 Bahasa Indonesia localization mod and reproducible build toolchain for **Crimson Desert** (game version `2.07.03`, Steam build `27471360`).
@@ -44,7 +44,7 @@ Three deterministic archives are built for each release (zero `.dll` or `.asi` b
 
 ## Translation scope
 
-All counts below come from `dist/build-27471360-full-story-hints/BUILD-REPORT.md` and are verified offline by `tests/test_snapshots.py`.
+Translated row totals (`73,536` full scope, `40,576` Tier 1) are verified offline by `tests/test_snapshots.py`. The `skipped_ui` counts come from building against Crimson Desert `2.07.03` (`BUILD-REPORT.md`).
 
 | Group | Tables | Translated rows | Kept English (`skipped_ui`) |
 | :--- | :--- | ---: | ---: |
@@ -54,6 +54,10 @@ All counts below come from `dist/build-27471360-full-story-hints/BUILD-REPORT.md
 | **Total modified (16 of 45)** | **16 tables (`config/scope_full_story_hints.json`)** | **73,536** | **39,298** |
 
 The remaining 29 tables (`item.paloc`, `inventory.paloc`, `equiptype.paloc`, `multichange.paloc`, and other pure UI or data tables) stay 100% vanilla English.
+
+## Reporting mistranslations or contributing
+
+Found a typo, awkward line, or broken placeholder in game? Open a [Translation Fix issue](https://github.com/aldiz1711/crimson-desert-id-mod/issues/new?template=translation_typo.yml) or read [docs/TRANSLATION_GUIDE.md](docs/TRANSLATION_GUIDE.md) to submit a Pull Request.
 
 ## Developer toolchain
 
@@ -65,6 +69,7 @@ uv run pytest -v
 uv run cd-id-mod sync --scope config/scope_full_story_hints.json
 uv run cd-id-mod load-snapshot --in-file translations/full_story_hints_id.jsonl.gz
 uv run cd-id-mod build --scope config/scope_full_story_hints.json --out-dir dist/build-27471360-full-story-hints
+uv run cd-id-mod build --scope config/scope_tier1.json --out-dir dist/build-27471360-tier1
 uv run cd-id-mod package --version 1.0.0 --full-stage dist/build-27471360-full-story-hints --tier1-stage dist/build-27471360-tier1
 ```
 
