@@ -1,0 +1,84 @@
+{
+  "mod_name": "Crimson Desert - Bahasa Indonesia (Story, Hints & Codex)",
+  "short_description": "Terjemahan Bahasa Indonesia untuk 73.536 baris dialog cerita, tutorial, petunjuk misi, quest, dan kodeks Pywel (game v2.07.03). Menu UI, nama item, dan nama skill tetap Inggris agar cocok dengan wiki dan panduan. Open-source MIT, aman via CDUMM Runtime.",
+  "game": "Crimson Desert",
+  "category": "User Interface",
+  "language": "Indonesian",
+  "version": "1.0.0",
+  "author": "Zidane Adhitya (imagination1711)",
+  "source_repo": "https://github.com/aldiz1711/crimson-desert-id-mod",
+  "tags": [
+    "Translation",
+    "Indonesian",
+    "Localization",
+    "Lore-Friendly"
+  ],
+  "requirements": [
+    {
+      "name": "CDUMM - Crimson Desert Mods Manager (v3 JSON Supported)",
+      "nexus_mod_id": 207,
+      "url": "https://www.nexusmods.com/crimsondesert/mods/207",
+      "notes": "Required on Crimson Desert 2.07.03. Enable Settings > Game > Runtime plugin in CDUMM before clicking Apply."
+    }
+  ],
+  "permissions": {
+    "license": "MIT",
+    "summary": "Open-source under MIT License. You may fork, inspect, improve translations, or package derivative fixes with credit to the repository."
+  },
+  "files": [
+    {
+      "slot": "main",
+      "name": "Bahasa Indonesia - Full Story, Hints & Codex (CDUMM)",
+      "version": "1.0.0",
+      "archive": "CrimsonDesert-BahasaIndonesia-StoryAndHints-v1.0.0-build27471360.zip",
+      "description": "Recommended. Translates 73,536 rows across 16 story, dialogue, tutorial, hint, quest, and Pywel codex tables for game 2.07.03 (build 27471360). Menus, items, and skill names stay English. Drag-and-drop into CDUMM with Runtime plugin enabled."
+    },
+    {
+      "slot": "optional",
+      "name": "Bahasa Indonesia - Story Only Lite (CDUMM)",
+      "version": "1.0.0",
+      "archive": "CrimsonDesert-BahasaIndonesia-StoryOnly-v1.0.0-build27471360.zip",
+      "description": "Lite edition translating only the 5 core story and dialogue tables (40,576 rows). Tutorials, hints, codex, UI, items, and skills remain English. Do not install together with the Main file."
+    },
+    {
+      "slot": "optional",
+      "name": "Bahasa Indonesia - Manual Runtime Bundle (No DLL/ASI)",
+      "version": "1.0.0",
+      "archive": "CrimsonDesert-BahasaIndonesia-ManualRuntime-v1.0.0-build27471360.zip",
+      "description": "Pre-staged bin64/cdumm/files/ and manifest.tsv for Linux/Steam Deck or manual setups that already have CdummRuntime.asi and winmm.dll from CDUMM in bin64/. Contains no third-party DLL or ASI binaries."
+    }
+  ],
+  "media": [
+    {
+      "role": "cover",
+      "path": "assets/nexusmods/banner.jpg",
+      "caption": "Crimson Desert - Bahasa Indonesia (Story, Hints & Codex) v1.0.0"
+    },
+    {
+      "role": "gallery",
+      "path": "assets/screenshots/01-tutorial-and-quest-tracker.jpg",
+      "caption": "Tutorial popup (English heading, Indonesian guide with key icons), quest tracker, and mission objective in game 2.07.03"
+    },
+    {
+      "role": "gallery",
+      "path": "assets/screenshots/02-story-dialogue-black-bear.jpg",
+      "caption": "Cutscene dialogue in natural dark-fantasy Bahasa Indonesia with Pywel proper nouns preserved"
+    },
+    {
+      "role": "gallery",
+      "path": "assets/screenshots/03-mission-objective-night.jpg",
+      "caption": "Quest tracker and mission objective during night exploration (Hernandian Territory)"
+    },
+    {
+      "role": "gallery",
+      "path": "assets/nexusmods/scope-overview.png",
+      "caption": "Translation scope overview: 16 translated tables (73,536 rows) vs. untouched English UI, items, and skills"
+    }
+  ],
+  "changelog_v1_0_0": [
+    "Initial public open-source release for Crimson Desert 2.07.03 (Steam build 27471360).",
+    "73,536 translated rows across 16 story, dialogue, tutorial, hint, quest, and Pywel codex tables (0 linter errors, verified live with CdummRuntime.asi).",
+    "39,298 mixed-table UI/item/skill labels and 29 pure UI tables preserved in stock English.",
+    "Includes Story-Only Lite (5 tables, 40,576 rows) and Manual Runtime optional packages."
+  ]
+}
